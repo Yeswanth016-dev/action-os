@@ -3,3 +3,4 @@ uvicorn
 python-dotenv
 sarvamai>=0.1.52
 python-multipart
+imageio-ffmpeg>=0.6.0

@@ -177,6 +177,14 @@ up to 8 MB. Sarvam's REST endpoint accepts up to 30 seconds and formats
 including WebM, WAV, MP3, M4A and OGG. The browser stops recording at 28 seconds.
 Longer recordings must be split before upload.
 
+The optional `recorded_seconds` field is the browser's elapsed recording
+time. The server decodes audio to measure its actual duration, rejects clips
+shorter than 0.2 seconds or longer than 30 seconds, and sends the provider a
+canonical MIME type. In particular, `audio/webm;codecs=opus` and
+`audio/mp4;codecs=opus` are forwarded as `audio/webm` and `audio/mp4`.
+The encoded audio remains unchanged. The API logs upload metadata and
+redacted provider errors through the Uvicorn logger.
+
 ```json
 {"transcript":"I have 20 minutes to study.","language_code":"en-IN"}
 ```

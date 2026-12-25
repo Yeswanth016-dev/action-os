@@ -106,6 +106,7 @@ function App() {
       const recorder = mimeType ? new MediaRecorder(stream, {mimeType}) : new MediaRecorder(stream);
       recorderRef.current = recorder;
       const chunks = [];
+      const startedAt = performance.now();
       let failed = false;
       recorder.ondataavailable = event => {if (event.data.size) chunks.push(event.data);};
       recorder.onerror = () => {
@@ -130,6 +131,7 @@ function App() {
           form.append('file', new Blob(chunks, {type}), 'recording.' + extension);
           form.append('user_id', userId);
           form.append('language_code', voiceLanguage);
+          form.append('recorded_seconds', String(Math.min(3600, (performance.now() - startedAt) / 1000)));
           const response = await fetch('/api/voice/transcribe', {method: 'POST', body: form});
           const result = await response.json();
           if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : 'Transcription failed.');
