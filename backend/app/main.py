@@ -1,24 +1,33 @@
 """ACTION OS planning API."""
 import json
+import math
 import os
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 app = FastAPI(title="ACTION OS", version="0.1.0")
 
 
+def utc_datetime() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def utc_string(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return utc_string(utc_datetime())
 
 
 def database_path() -> Path:
@@ -52,8 +61,23 @@ def database():
                 minutes INTEGER NOT NULL,
                 priority TEXT NOT NULL,
                 status TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                scheduled_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS os_focus_sessions (
+                id INTEGER PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                task_id INTEGER NOT NULL REFERENCES os_tasks(id),
+                planned_minutes INTEGER NOT NULL,
+                state TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                running_since TEXT,
+                elapsed_seconds REAL NOT NULL DEFAULT 0,
+                ended_at TEXT
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS one_open_focus_per_user
+            ON os_focus_sessions(user_id)
+            WHERE state IN ('active', 'paused', 'awaiting_confirmation');
         """)
         if "available_minutes" not in {
             row["name"] for row in connection.execute("PRAGMA table_info(os_plans)")
@@ -63,6 +87,15 @@ def database():
                 row["name"] for row in connection.execute("PRAGMA table_info(os_plans)")
             }:
                 connection.execute("ALTER TABLE os_plans ADD COLUMN available_minutes INTEGER")
+            connection.commit()
+        if "scheduled_at" not in {
+            row["name"] for row in connection.execute("PRAGMA table_info(os_tasks)")
+        }:
+            connection.execute("BEGIN IMMEDIATE")
+            if "scheduled_at" not in {
+                row["name"] for row in connection.execute("PRAGMA table_info(os_tasks)")
+            }:
+                connection.execute("ALTER TABLE os_tasks ADD COLUMN scheduled_at TEXT")
             connection.commit()
         with connection:
             yield connection
@@ -250,7 +283,206 @@ def approve(plan_id: int, request: UserRequest):
 @app.get("/api/tasks")
 def list_tasks(user_id: str = Query(min_length=1, max_length=128)):
     with database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        active = connection.execute(
+            "SELECT * FROM os_focus_sessions WHERE user_id = ? AND state = 'active'",
+            (user_id,),
+        ).fetchone()
+        if active is not None:
+            advance_focus(connection, active, utc_datetime())
         rows = connection.execute(
             "SELECT * FROM os_tasks WHERE user_id = ? ORDER BY id", (user_id,)
         ).fetchall()
         return [dict(row) for row in rows]
+
+
+class FocusStart(UserRequest):
+    task_id: int = Field(gt=0)
+    planned_minutes: int | None = Field(default=None, gt=0, le=1440)
+
+
+class FocusCheckIn(UserRequest):
+    outcome: Literal["completed", "partly_done", "reschedule"]
+    scheduled_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_schedule(self):
+        if self.outcome == "reschedule":
+            if self.scheduled_at is None or self.scheduled_at.utcoffset() is None:
+                raise ValueError("Rescheduling requires a timezone aware scheduled_at")
+        elif self.scheduled_at is not None:
+            raise ValueError("scheduled_at is only valid when rescheduling")
+        return self
+
+
+def focus_row(connection, session_id: int, user_id: str):
+    row = connection.execute(
+        "SELECT * FROM os_focus_sessions WHERE id = ? AND user_id = ?",
+        (session_id, user_id),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Focus session not found")
+    return row
+
+
+def elapsed_at(row, now: datetime) -> float:
+    elapsed = row["elapsed_seconds"]
+    if row["state"] == "active":
+        elapsed += max(0, (now - datetime.fromisoformat(row["running_since"])).total_seconds())
+    return min(row["planned_minutes"] * 60, elapsed)
+
+
+def finish_focus(connection, row, now: datetime, elapsed: float):
+    connection.execute(
+        """UPDATE os_focus_sessions SET state = 'awaiting_confirmation',
+        elapsed_seconds = ?, running_since = NULL, ended_at = ? WHERE id = ?""",
+        (elapsed, utc_string(now), row["id"]),
+    )
+    connection.execute(
+        "UPDATE os_tasks SET status = 'awaiting_confirmation' WHERE id = ? AND user_id = ?",
+        (row["task_id"], row["user_id"]),
+    )
+
+
+def advance_focus(connection, row, now: datetime):
+    if row["state"] == "active" and elapsed_at(row, now) >= row["planned_minutes"] * 60:
+        deadline = datetime.fromisoformat(row["running_since"]) + timedelta(
+            seconds=row["planned_minutes"] * 60 - row["elapsed_seconds"]
+        )
+        finish_focus(connection, row, deadline, row["planned_minutes"] * 60)
+        return focus_row(connection, row["id"], row["user_id"])
+    return row
+
+
+def focus_payload(connection, row, now: datetime):
+    task = connection.execute(
+        "SELECT title FROM os_tasks WHERE id = ? AND user_id = ?",
+        (row["task_id"], row["user_id"]),
+    ).fetchone()
+    elapsed = elapsed_at(row, now)
+    return {
+        "id": row["id"], "user_id": row["user_id"], "task_id": row["task_id"],
+        "task_title": task["title"], "planned_minutes": row["planned_minutes"],
+        "state": row["state"], "started_at": row["started_at"],
+        "running_since": row["running_since"], "ended_at": row["ended_at"],
+        "elapsed_seconds": math.floor(elapsed),
+        "remaining_seconds": math.ceil(row["planned_minutes"] * 60 - elapsed),
+    }
+
+
+@app.get("/api/focus")
+def current_focus(user_id: str = Query(min_length=1, max_length=128)):
+    now = utc_datetime()
+    with database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            """SELECT * FROM os_focus_sessions WHERE user_id = ?
+            AND state IN ('active', 'paused', 'awaiting_confirmation')""",
+            (user_id,),
+        ).fetchone()
+        if row is None:
+            return {"session": None}
+        row = advance_focus(connection, row, now)
+        return {"session": focus_payload(connection, row, now)}
+
+
+@app.post("/api/focus/start")
+def start_focus(request: FocusStart):
+    now = utc_datetime()
+    with database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        existing = connection.execute(
+            """SELECT id FROM os_focus_sessions WHERE user_id = ?
+            AND state IN ('active', 'paused', 'awaiting_confirmation')""",
+            (request.user_id,),
+        ).fetchone()
+        if existing:
+            raise HTTPException(409, "Finish or check in to your existing focus session first")
+        task = connection.execute(
+            "SELECT * FROM os_tasks WHERE id = ? AND user_id = ?",
+            (request.task_id, request.user_id),
+        ).fetchone()
+        if task is None:
+            raise HTTPException(404, "Task not found")
+        if task["status"] not in ("pending", "partly_done"):
+            raise HTTPException(409, "Task cannot be started in its current state")
+        duration = request.planned_minutes or task["minutes"]
+        stamp = utc_string(now)
+        cursor = connection.execute(
+            """INSERT INTO os_focus_sessions
+            (user_id, task_id, planned_minutes, state, started_at, running_since)
+            VALUES (?, ?, ?, 'active', ?, ?)""",
+            (request.user_id, request.task_id, duration, stamp, stamp),
+        )
+        connection.execute(
+            "UPDATE os_tasks SET status = 'in_progress' WHERE id = ? AND user_id = ?",
+            (request.task_id, request.user_id),
+        )
+        row = focus_row(connection, cursor.lastrowid, request.user_id)
+        return {"session": focus_payload(connection, row, now)}
+
+
+def change_focus(session_id: int, request: UserRequest, action: str):
+    now = utc_datetime()
+    with database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = advance_focus(connection, focus_row(connection, session_id, request.user_id), now)
+        state = row["state"]
+        if action == "pause" and state == "active":
+            connection.execute(
+                """UPDATE os_focus_sessions SET state = 'paused', elapsed_seconds = ?,
+                running_since = NULL WHERE id = ?""",
+                (elapsed_at(row, now), session_id),
+            )
+        elif action == "resume" and state == "paused":
+            connection.execute(
+                "UPDATE os_focus_sessions SET state = 'active', running_since = ? WHERE id = ?",
+                (utc_string(now), session_id),
+            )
+        elif action == "end" and state in ("active", "paused"):
+            finish_focus(connection, row, now, elapsed_at(row, now))
+        elif not (action == "end" and state == "awaiting_confirmation"):
+            raise HTTPException(409, "Action is unavailable in the current session state")
+        row = focus_row(connection, session_id, request.user_id)
+        return {"session": focus_payload(connection, row, now)}
+
+
+@app.post("/api/focus/{session_id}/pause")
+def pause_focus(session_id: int, request: UserRequest):
+    return change_focus(session_id, request, "pause")
+
+
+@app.post("/api/focus/{session_id}/resume")
+def resume_focus(session_id: int, request: UserRequest):
+    return change_focus(session_id, request, "resume")
+
+
+@app.post("/api/focus/{session_id}/end")
+def end_focus(session_id: int, request: UserRequest):
+    return change_focus(session_id, request, "end")
+
+
+@app.post("/api/focus/{session_id}/check-in")
+def check_in(session_id: int, request: FocusCheckIn):
+    now = utc_datetime()
+    if request.scheduled_at is not None and request.scheduled_at <= now:
+        raise HTTPException(422, "Scheduled time must be in the future")
+    with database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = focus_row(connection, session_id, request.user_id)
+        if row["state"] != "awaiting_confirmation":
+            raise HTTPException(409, "Session is not awaiting confirmation")
+        status = "pending" if request.outcome == "reschedule" else request.outcome
+        scheduled = utc_string(request.scheduled_at) if request.scheduled_at else None
+        connection.execute(
+            "UPDATE os_tasks SET status = ?, scheduled_at = ? WHERE id = ? AND user_id = ?",
+            (status, scheduled, row["task_id"], request.user_id),
+        )
+        connection.execute(
+            "UPDATE os_focus_sessions SET state = 'ended' WHERE id = ?", (session_id,),
+        )
+        task = connection.execute(
+            "SELECT * FROM os_tasks WHERE id = ? AND user_id = ?",
+            (row["task_id"], request.user_id),
+        ).fetchone()
+        return {"task": dict(task), "session_id": session_id, "status": "ended"}

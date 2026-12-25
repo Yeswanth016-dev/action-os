@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {
   LayoutDashboard, ListTodo, Timer, ChartNoAxesCombined, Brain, Sparkles,
-  Send, Check, ArrowUpRight, Zap, CalendarDays, CircleCheck
+  Send, Check, ArrowUpRight, Zap, CalendarDays, CircleCheck, Play, Pause, Square
 } from 'lucide-react';
 import './style.css';
 
@@ -13,6 +13,14 @@ const navigation = [
   ['Progress', ChartNoAxesCombined],
   ['Memory', Brain],
 ];
+
+const pageHashes = {
+  'Command Center': '#command', 'My Tasks': '#tasks', 'Focus Mode': '#focus',
+  'Progress': '#progress', 'Memory': '#memory',
+};
+function pageFromHash() {
+  return Object.keys(pageHashes).find(page => pageHashes[page] === window.location.hash) || 'Command Center';
+}
 
 function getUserId() {
   const key = 'action-os-user-id';
@@ -41,7 +49,7 @@ async function api(path, {method = 'GET', body} = {}) {
 }
 
 function App() {
-  const [page, setPage] = useState('Command Center');
+  const [page, setCurrentPage] = useState(pageFromHash);
   const [tasks, setTasks] = useState([]);
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState([]);
@@ -50,6 +58,28 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [focus, setFocus] = useState(null);
+  const [focusBusy, setFocusBusy] = useState(false);
+  const [tick, setTick] = useState(() => performance.now());
+  const [rescheduling, setRescheduling] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState('');
+
+  function setPage(next) {
+    window.location.hash = pageHashes[next];
+    setCurrentPage(next);
+  }
+
+  useEffect(() => {
+    const onHashChange = () => setCurrentPage(pageFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  function acceptFocus(session) {
+    const receivedAt = performance.now();
+    setFocus(session ? {session, receivedAt} : null);
+    setTick(receivedAt);
+  }
 
   async function refreshTasks() {
     const saved = await api('/tasks?user_id=' + encodeURIComponent(userId));
@@ -58,10 +88,12 @@ function App() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([api('/health'), api('/tasks?user_id=' + encodeURIComponent(userId))])
-      .then(([, saved]) => {
+    Promise.all([api('/health'), api('/tasks?user_id=' + encodeURIComponent(userId)),
+      api('/focus?user_id=' + encodeURIComponent(userId))])
+      .then(([, saved, current]) => {
         if (active) {
           setTasks(saved);
+          acceptFocus(current.session);
           setConnected(true);
         }
       })
@@ -71,6 +103,74 @@ function App() {
       .finally(() => {if (active) setLoading(false);});
     return () => {active = false;};
   }, []);
+
+  const focusId = focus?.session.id;
+  const focusState = focus?.session.state;
+  useEffect(() => {
+    if (focusState !== 'active') return;
+    let active = true;
+    const ticker = setInterval(() => setTick(performance.now()), 250);
+    const poll = setInterval(async () => {
+      try {
+        const current = await api('/focus?user_id=' + encodeURIComponent(userId));
+        if (!active) return;
+        acceptFocus(current.session);
+        if (current.session?.state !== 'active') {
+          await refreshTasks();
+        }
+      } catch (err) {
+        if (active) setError(err.message);
+      }
+    }, 3000);
+    return () => {active = false; clearInterval(ticker); clearInterval(poll);};
+  }, [focusId, focusState]);
+
+  async function focusAction(action, taskId) {
+    if (focusBusy) return;
+    setFocusBusy(true);
+    setError('');
+    try {
+      const path = action === 'start' ? '/focus/start' : '/focus/' + focusId + '/' + action;
+      const result = await api(path, {method: 'POST', body: action === 'start' ? {task_id: taskId} : {}});
+      acceptFocus(result.session);
+      setPage('Focus Mode');
+      await refreshTasks();
+    } catch (err) {
+      setError(err.message);
+      const current = await api('/focus?user_id=' + encodeURIComponent(userId)).catch(() => null);
+      if (current) acceptFocus(current.session);
+    } finally {
+      setFocusBusy(false);
+    }
+  }
+
+  async function checkIn(outcome) {
+    if (focusBusy || !focusId) return;
+    if (outcome === 'reschedule' && (!scheduledAt || !Number.isFinite(new Date(scheduledAt).getTime()))) {
+      setError('Choose a date and time for the task.');
+      return;
+    }
+    setFocusBusy(true);
+    setError('');
+    try {
+      await api('/focus/' + focusId + '/check-in', {method: 'POST', body: {
+        outcome, ...(outcome === 'reschedule' ? {scheduled_at: new Date(scheduledAt).toISOString()} : {}),
+      }});
+      acceptFocus(null);
+      setRescheduling(false);
+      setScheduledAt('');
+      await refreshTasks();
+      setPage('My Tasks');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setFocusBusy(false);
+    }
+  }
+
+  const remaining = focus ? Math.max(0, focus.session.remaining_seconds -
+    (focusState === 'active' ? Math.floor((tick - focus.receivedAt) / 1000) : 0)) : 0;
+  const timerText = String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
 
   async function send(event) {
     event?.preventDefault();
@@ -190,9 +290,42 @@ function App() {
                   <div className="staticon"><ListTodo size={17}/></div>
                   <div className="grow"><b>{task.title}</b><small>{task.minutes} min · {task.status}</small></div>
                   <span className="badge">{task.priority}</span>
+                  {task.scheduled_at && <small>Scheduled {new Date(task.scheduled_at).toLocaleString()}</small>}
+                  <button className="secondary" disabled={focusBusy || !!focus || !['pending', 'partly_done'].includes(task.status)}
+                    onClick={() => focusAction('start', task.id)}><Play size={15}/> Start</button>
                 </div>) : <div className="empty">No saved tasks yet. Create and approve a plan in Command Center.</div>}
             </div>
+            {focus && <button className="secondary backbutton" onClick={() => setPage('Focus Mode')}>View focus session</button>}
             <button className="primary backbutton" onClick={() => setPage('Command Center')}><Sparkles size={16}/> Open Command Center</button>
+          </> : page === 'Focus Mode' ? <>
+            <p className="sub">Focus on one task and check in when your session ends.</p>
+            <div className="focuscard">
+              <div className="eyebrow">FOCUS SESSION</div>
+              {focus ? <>
+                <div className="timer" aria-label="Time remaining">{timerText}</div>
+                <h2>{focus.session.task_title}</h2>
+                <p className="focusstate">{focusState.replaceAll('_', ' ')}</p>
+                {focusState === 'active' && <button className="primary" disabled={focusBusy} onClick={() => focusAction('pause')}><Pause size={16}/> Pause</button>}
+                {focusState === 'paused' && <button className="primary" disabled={focusBusy} onClick={() => focusAction('resume')}><Play size={16}/> Resume</button>}
+                {['active', 'paused'].includes(focusState) && <button className="secondary" disabled={focusBusy} onClick={() => focusAction('end')}><Square size={16}/> End session</button>}
+                {focusState === 'awaiting_confirmation' && <div className="checkin">
+                  <h2>Did you complete the task?</h2>
+                  <div className="focusactions">
+                    <button className="primary" disabled={focusBusy} onClick={() => checkIn('completed')}><Check size={16}/> Completed</button>
+                    <button className="secondary" disabled={focusBusy} onClick={() => checkIn('partly_done')}>Partly done</button>
+                    <button className="secondary" disabled={focusBusy} onClick={() => setRescheduling(!rescheduling)}>Reschedule</button>
+                  </div>
+                  {rescheduling && <form className="reschedule" onSubmit={event => {event.preventDefault(); checkIn('reschedule');}}>
+                    <label>New date and time <input type="datetime-local" required value={scheduledAt} onChange={event => setScheduledAt(event.target.value)}/></label>
+                    <button className="primary" disabled={focusBusy}>Save schedule</button>
+                  </form>}
+                </div>}
+              </> : <>
+                <div className="timer">00:00</div>
+                <p className="focusstate">Choose a saved task to start a focus session.</p>
+                <button className="primary" onClick={() => setPage('My Tasks')}><ListTodo size={16}/> Open My Tasks</button>
+              </>}
+            </div>
           </> : <>
             <p className="sub">This workspace feature is in development.</p>
             <div className="focuscard coming"><div className="staticon"><Sparkles size={18}/></div>

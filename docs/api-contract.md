@@ -91,7 +91,62 @@ No request body. Response
 ```
 
 The list contains only saved tasks for the supplied user ID. Proposed plans
-are excluded until approved. An unknown user has an empty list.
+are excluded until approved. An unknown user has an empty list. Task records
+also include `scheduled_at`, which is null unless the task was rescheduled.
+
+## Focus sessions
+
+Each user can have one open session, including a paused session or one waiting
+for check-in. Starting requires a saved task in `pending` or `partly_done`
+status. The server records UTC timestamps and calculates elapsed time. A
+session that reaches its duration moves to `awaiting_confirmation` on the next
+focus or task request. Ending early has the same check-in requirement.
+
+### POST /api/focus/start
+
+```json
+{"user_id":"student-1","task_id":1,"planned_minutes":25}
+```
+
+`planned_minutes` is optional and defaults to the task duration. The response
+contains a session as shown below.
+
+```json
+{"session":{"id":1,"user_id":"student-1","task_id":1,"task_title":"Study chapter one","planned_minutes":25,"state":"active","started_at":"2026-12-25T10:05:00Z","running_since":"2026-12-25T10:05:00Z","ended_at":null,"elapsed_seconds":0,"remaining_seconds":1500}}
+```
+
+### GET /api/focus?user_id=student-1
+
+Returns the current open session in the same shape, or `{"session":null}`.
+Use this endpoint after a page refresh to restore the timer or check-in.
+
+### POST /api/focus/{session_id}/pause
+### POST /api/focus/{session_id}/resume
+### POST /api/focus/{session_id}/end
+
+Each accepts `{"user_id":"student-1"}` and returns the session shape above.
+Pause sets `state` to `paused` and clears `running_since`. Resume sets it to
+`active` with a new `running_since`. End sets `awaiting_confirmation` and
+records `ended_at`. The task remains unconfirmed until check-in.
+
+### POST /api/focus/{session_id}/check-in
+
+```json
+{"user_id":"student-1","outcome":"completed"}
+```
+
+Other outcomes are `partly_done` and `reschedule`. Rescheduling requires a
+future timezone-aware `scheduled_at`, for example
+`{"user_id":"student-1","outcome":"reschedule","scheduled_at":"2026-12-26T10:00:00Z"}`.
+It returns the updated task and closes the session.
+
+```json
+{"session_id":1,"status":"ended","task":{"id":1,"user_id":"student-1","plan_id":1,"title":"Study chapter one","minutes":40,"priority":"high","status":"completed","created_at":"2026-12-25T10:01:00Z","scheduled_at":null}}
+```
+
+Unknown tasks or sessions return 404. Conflicting session states return 409.
+Invalid schedules return 422. The client supplied user ID remains the
+prototype's identity mechanism.
 
 ## Errors
 
@@ -106,5 +161,6 @@ object such as `{"message":"Plan exceeds available time","total_minutes":190,"av
 ## Integration
 
 The client displays the proposal, then calls the approval endpoint after the
-user approves. Refresh the task list after approval. Focus sessions, voice and
-agent tools are outside this release.
+user approves. Refresh the task list after approval. Start focus from a saved
+task, restore the session on refresh, and request a check-in after ending it.
+Voice and agent tools are outside this release.
