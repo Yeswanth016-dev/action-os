@@ -13,6 +13,9 @@ plan, focus on one task and record what happened afterward.
 - **Command Center** accepts a goal and displays a proposed plan for approval.
   Tasks are saved only after approval. Plans respect the time budget returned
   by the model, including breaks.
+- **Voice** records short clips for Saaras v4 transcription. Review and edit the
+  transcript before sending it to the same chat planner. Play English or Telugu
+  replies with Bulbul v4 Flash. Typing and reading remain available if speech fails.
 - **My Tasks** lists saved tasks for the current local user and can start a focus
   session.
 - **Focus Mode** supports start, pause, resume and end. The server tracks elapsed
@@ -94,4 +97,6 @@ the frontend, run `npm run build` from `frontend`.
   background notifications.
 - Progress and Memory screens are placeholders. Conversation history is not
   retained across page reloads.
-- Voice input, spoken responses and deployment are not implemented.
+- Voice recordings are limited to 28 seconds in the browser. Microphone access
+  requires browser permission and localhost or a secure origin.
+- Deployment is not configured.

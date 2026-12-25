@@ -109,6 +109,7 @@ class UserRequest(BaseModel):
 
 class ChatRequest(UserRequest):
     message: str = Field(min_length=1, max_length=8000)
+    response_language: Literal["en-IN", "te-IN"] | None = None
 
 
 class ProposedTask(BaseModel):
@@ -155,7 +156,7 @@ def parse_plan(content: str | None, finish_reason: str | None) -> ModelPlan:
     return plan
 
 
-def generate_plan(message: str) -> ModelPlan:
+def generate_plan(message: str, response_language: str | None = None) -> ModelPlan:
     key = os.getenv("SARVAM_API_KEY")
     if not key:
         raise HTTPException(503, "Planning service unavailable")
@@ -174,6 +175,13 @@ def generate_plan(message: str) -> ModelPlan:
                 "when useful. If essential information "
                 "is missing, ask a question in reply and return an empty tasks array. "
                 "Never claim tasks have been saved. Reply in the user's language. "
+                "Write Telugu replies and task titles in Telugu script, even when "
+                "the user writes romanized Telugu. "
+                + ("Write the reply and task titles in English using Latin script. "
+                   if response_language == "en-IN" else
+                   "Write the reply and task titles in Telugu using Telugu script. "
+                   if response_language == "te-IN" else "")
+                +
                 "Schema: " + json.dumps(schema, ensure_ascii=False)
             ),
         },
@@ -195,7 +203,13 @@ def generate_plan(message: str) -> ModelPlan:
             raise HTTPException(503, "Planning service unavailable") from None
         try:
             choice = result.choices[0]
-            return parse_plan(choice.message.content, choice.finish_reason)
+            plan = parse_plan(choice.message.content, choice.finish_reason)
+            has_telugu = bool(re.search(r"[\u0c00-\u0c7f]", plan.reply))
+            if response_language == "te-IN" and not has_telugu:
+                raise ValueError("Expected a Telugu script reply")
+            if response_language == "en-IN" and has_telugu:
+                raise ValueError("Expected an English reply")
+            return plan
         except TimeLimitExceeded as exc:
             if attempt == 1:
                 raise HTTPException(502, {
@@ -215,7 +229,11 @@ def generate_plan(message: str) -> ModelPlan:
             if attempt == 0:
                 messages = messages + [{
                     "role": "user",
-                    "content": "The previous response was invalid. Return only a complete JSON object matching the schema.",
+                    "content": (
+                        "The previous response was invalid. Return only a complete JSON object "
+                        "matching the schema."
+                        + (f" Use {response_language} for the reply and task titles." if response_language else "")
+                    ),
                 }]
     raise HTTPException(502, "Invalid planning response")
 
@@ -229,7 +247,8 @@ def health():
 
 @app.post("/api/chat")
 def chat(request: ChatRequest):
-    proposal = generate_plan(request.message)
+    proposal = (generate_plan(request.message, request.response_language)
+                if request.response_language else generate_plan(request.message))
     if not proposal.tasks:
         return {"reply": proposal.reply, "plan_id": None, "plan": None}
     tasks = [task.model_dump() for task in proposal.tasks]
@@ -486,3 +505,8 @@ def check_in(session_id: int, request: FocusCheckIn):
             (row["task_id"], request.user_id),
         ).fetchone()
         return {"task": dict(task), "session_id": session_id, "status": "ended"}
+
+
+from .voice import router as voice_router
+
+app.include_router(voice_router)

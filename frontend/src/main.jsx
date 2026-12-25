@@ -1,8 +1,8 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {
   LayoutDashboard, ListTodo, Timer, ChartNoAxesCombined, Brain, Sparkles,
-  Send, Check, ArrowUpRight, Zap, CalendarDays, CircleCheck, Play, Pause, Square
+  Send, Check, ArrowUpRight, Zap, CalendarDays, CircleCheck, Play, Pause, Square, Mic, Volume2
 } from 'lucide-react';
 import './style.css';
 
@@ -33,6 +33,7 @@ function getUserId() {
 }
 
 const userId = getUserId();
+const languageFor = text => /[\u0c00-\u0c7f]/u.test(text) ? 'te-IN' : 'en-IN';
 
 async function api(path, {method = 'GET', body} = {}) {
   const response = await fetch('/api' + path, {
@@ -63,6 +64,127 @@ function App() {
   const [tick, setTick] = useState(() => performance.now());
   const [rescheduling, setRescheduling] = useState(false);
   const [scheduledAt, setScheduledAt] = useState('');
+  const [voiceLanguage, setVoiceLanguage] = useState('unknown');
+  const [draftLanguage, setDraftLanguage] = useState(null);
+  const [voiceState, setVoiceState] = useState('idle');
+  const [transcriptReady, setTranscriptReady] = useState(false);
+  const [playing, setPlaying] = useState(null);
+  const recorderRef = useRef(null);
+  const streamRef = useRef(null);
+  const recordingTimer = useRef(null);
+  const audioRef = useRef(null);
+  const playbackId = useRef(0);
+
+  useEffect(() => () => {
+    clearTimeout(recordingTimer.current);
+    if (recorderRef.current) {
+      recorderRef.current.onstop = null;
+      if (recorderRef.current.state !== 'inactive') recorderRef.current.stop();
+    }
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    playbackId.current++;
+    audioRef.current?.pause();
+  }, []);
+
+  async function recordVoice() {
+    setError('');
+    if (voiceState === 'recording') {
+      recorderRef.current?.stop();
+      return;
+    }
+    if (voiceState !== 'idle') return;
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setError('Recording is unavailable in this browser. You can type your goal instead.');
+      return;
+    }
+    setVoiceState('starting');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+      streamRef.current = stream;
+      const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus']
+        .find(type => MediaRecorder.isTypeSupported(type));
+      const recorder = mimeType ? new MediaRecorder(stream, {mimeType}) : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      const chunks = [];
+      let failed = false;
+      recorder.ondataavailable = event => {if (event.data.size) chunks.push(event.data);};
+      recorder.onerror = () => {
+        failed = true;
+        setError('Recording failed. You can type your goal instead.');
+        if (recorder.state !== 'inactive') recorder.stop();
+      };
+      recorder.onstop = async () => {
+        clearTimeout(recordingTimer.current);
+        stream.getTracks().forEach(track => track.stop());
+        recorderRef.current = null;
+        if (failed || !chunks.length) {
+          setVoiceState('idle');
+          if (!failed) setError('No audio was recorded. Please try again or type your goal.');
+          return;
+        }
+        setVoiceState('transcribing');
+        try {
+          const type = recorder.mimeType || chunks[0].type;
+          const extension = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : type.includes('wav') ? 'wav' : 'webm';
+          const form = new FormData();
+          form.append('file', new Blob(chunks, {type}), 'recording.' + extension);
+          form.append('user_id', userId);
+          form.append('language_code', voiceLanguage);
+          const response = await fetch('/api/voice/transcribe', {method: 'POST', body: form});
+          const result = await response.json();
+          if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : 'Transcription failed.');
+          if (!result.transcript?.trim()) throw new Error('No speech was detected. Please try again or type your goal.');
+          setInput(previous => previous ? previous + ' ' + result.transcript : result.transcript);
+          setDraftLanguage(['en-IN', 'te-IN'].includes(result.language_code) ? result.language_code : null);
+          setTranscriptReady(true);
+        } catch (err) {
+          setError(err.message || 'Transcription failed. You can type your goal instead.');
+        } finally {
+          setVoiceState('idle');
+        }
+      };
+      recorder.start();
+      setVoiceState('recording');
+      recordingTimer.current = setTimeout(() => {
+        if (recorder.state === 'recording') recorder.stop();
+      }, 28000);
+    } catch {
+      streamRef.current?.getTracks().forEach(track => track.stop());
+      setVoiceState('idle');
+      setError('Microphone access was unavailable. You can type your goal instead.');
+    }
+  }
+
+  async function playReply(index, message) {
+    const generation = ++playbackId.current;
+    audioRef.current?.pause();
+    if (playing === index) {
+      setPlaying(null);
+      return;
+    }
+    setPlaying(index);
+    setError('');
+    try {
+      const result = await api('/voice/synthesize', {method: 'POST', body: {
+        text: message.text, language_code: message.language || languageFor(message.text),
+      }});
+      for (const encoded of result.audios) {
+        if (generation !== playbackId.current) return;
+        const audio = new Audio('data:audio/wav;base64,' + encoded);
+        audioRef.current = audio;
+        await new Promise((resolve, reject) => {
+          audio.onended = resolve;
+          audio.onpause = resolve;
+          audio.onerror = reject;
+          audio.play().catch(reject);
+        });
+      }
+    } catch {
+      if (generation === playbackId.current) setError('Playback failed. The reply is still available as text.');
+    } finally {
+      if (generation === playbackId.current) setPlaying(null);
+    }
+  }
 
   function setPage(next) {
     window.location.hash = pageHashes[next];
@@ -174,17 +296,21 @@ function App() {
 
   async function send(event) {
     event?.preventDefault();
-    if (!input.trim() || busy) return;
+    if (!input.trim() || busy || voiceState !== 'idle') return;
     const message = input.trim();
+    const language = /[\u0c00-\u0c7f]/u.test(message) ? 'te-IN' :
+      draftLanguage || (voiceLanguage !== 'unknown' ? voiceLanguage : null);
     setInput('');
+    setDraftLanguage(null);
+    setTranscriptReady(false);
     setError('');
     setProposal(null);
     setMessages(previous => [...previous, {role: 'user', text: message}]);
     setBusy(true);
     try {
-      const result = await api('/chat', {method: 'POST', body: {message}});
+      const result = await api('/chat', {method: 'POST', body: {message, ...(language ? {response_language: language} : {})}});
       setConnected(true);
-      setMessages(previous => [...previous, {role: 'agent', text: result.reply}]);
+      setMessages(previous => [...previous, {role: 'agent', text: result.reply, language: language || languageFor(result.reply)}]);
       setProposal(result.plan_id && result.plan ? {...result.plan, id: result.plan_id} : null);
     } catch (err) {
       setError(err.message);
@@ -247,7 +373,14 @@ function App() {
           <div className="composer">
             <div className="cardhead"><b>Agent conversation</b><span className="online"><i/> {connected ? 'Ready' : 'Connecting'}</span></div>
             <div className="messages" aria-live="polite">
-              {messages.length ? messages.map((message, index) => <div key={index} className={'bubble ' + message.role}>{message.text}</div>) : <>
+              {messages.length ? messages.map((message, index) => <div key={index} className={'bubble ' + message.role}>
+                <span>{message.text}</span>
+                {message.role === 'agent' && <button className="playreply" onClick={() => playReply(index, message)}
+                  aria-label={playing === index ? 'Stop reply audio' : 'Play reply audio'}>
+                  {playing === index ? <Square size={14}/> : <Volume2 size={15}/>}
+                  {playing === index ? 'Stop' : 'Play'}
+                </button>}
+              </div>) : <>
                 <div className="agentline"><div className="mini"><Sparkles size={16}/></div>
                   <div><b>ACTION OS</b><p>Hi! Tell me what you’re working on, how much time you have, or what’s getting in your way.</p></div>
                 </div>
@@ -265,12 +398,27 @@ function App() {
               </div>}
             </div>
             <form className="inputbox" onSubmit={send}>
+              {transcriptReady && <div className="transcriptnote">Transcript ready. Edit it before sending.</div>}
               <textarea aria-label="Goal message" value={input} onChange={event => setInput(event.target.value)}
                 placeholder="Describe a goal or ask ACTION OS to plan something…"
                 onKeyDown={event => {if (event.key === 'Enter' && !event.shiftKey) send(event);}}/>
-              <div className="inputbottom"><span>English · తెలుగు</span>
-                <button className="primary" disabled={busy || !input.trim()}><Send size={15}/> {busy ? 'Working…' : 'Send request'}</button>
+              <div className="inputbottom voicecontrols">
+                <label>Speech language
+                  <select value={voiceLanguage} disabled={voiceState !== 'idle'} onChange={event => setVoiceLanguage(event.target.value)}>
+                    <option value="unknown">Auto detect</option>
+                    <option value="en-IN">English</option>
+                    <option value="te-IN">తెలుగు</option>
+                  </select>
+                </label>
+                <button type="button" className="secondary" disabled={busy || ['starting', 'transcribing'].includes(voiceState)}
+                  onClick={recordVoice}>
+                  {voiceState === 'recording' ? <Square size={15}/> : <Mic size={15}/>}
+                  {voiceState === 'recording' ? 'Stop recording' : voiceState === 'transcribing' ? 'Transcribing…' :
+                    voiceState === 'starting' ? 'Opening microphone…' : 'Record'}
+                </button>
+                <button className="primary" disabled={busy || !input.trim() || voiceState !== 'idle'}><Send size={15}/> {busy ? 'Working…' : 'Send request'}</button>
               </div>
+              {voiceState === 'recording' && <div className="recordingnote" role="status">Recording… Stops automatically after 28 seconds.</div>}
             </form>
           </div>
           <div className="sectiontitle"><div><div className="eyebrow">WORK OVERVIEW</div><h2>Your workspace</h2></div></div>

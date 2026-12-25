@@ -20,6 +20,9 @@ Request
 {"user_id":"student-1","message":"Study two chapters in 90 minutes today"}
 ```
 
+An optional `response_language` of `en-IN` or `te-IN` requests that language.
+Telugu responses use Telugu script.
+
 Response
 
 ```json
@@ -163,4 +166,36 @@ object such as `{"message":"Plan exceeds available time","total_minutes":190,"av
 The client displays the proposal, then calls the approval endpoint after the
 user approves. Refresh the task list after approval. Start focus from a saved
 task, restore the session on refresh, and request a check-in after ending it.
-Voice and agent tools are outside this release.
+Voice input enters the same chat flow after the user reviews the transcript.
+
+## POST /api/voice/transcribe
+
+Send a multipart form with `user_id`, `file`, and optional `language_code`
+of `unknown`, `en-IN`, or `te-IN`. The default is `unknown`. Saaras v4
+transcribes in code-mix mode to preserve Indic script. The app accepts clips
+up to 8 MB. Sarvam's REST endpoint accepts up to 30 seconds and formats
+including WebM, WAV, MP3, M4A and OGG. The browser stops recording at 28 seconds.
+Longer recordings must be split before upload.
+
+```json
+{"transcript":"I have 20 minutes to study.","language_code":"en-IN"}
+```
+
+The transcript is returned for editing. It is sent to `/api/chat` only when
+the user submits it. Audio is not stored in SQLite.
+
+## POST /api/voice/synthesize
+
+```json
+{"user_id":"student-1","text":"Here is your plan.","language_code":"en-IN"}
+```
+
+The response contains an ordered `audios` array of base64 WAV clips and
+`"format":"wav"`. The backend uses Bulbul v4 Flash with
+`simran_en_customer` for English and `kavitha_te_conversation` for Telugu.
+Long replies are split into requests below the 2,500-character REST limit.
+Speech service failures return 503. Text entry and reading remain available.
+
+See Sarvam's [Saaras guide](https://docs.sarvam.ai/api/api-guides-tutorials/models/saaras)
+and [Bulbul guide](https://docs.sarvam.ai/api/api-guides-tutorials/models/bulbul)
+for provider limits and formats.
