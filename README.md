@@ -77,6 +77,11 @@ npm ci
 npm run dev
 ```
 
+The development command starts the local API if it is not already running,
+using the project virtual environment and existing database. It waits for
+API health before starting Vite. An already-running API is reused. Use
+`npm run dev:ui` for Vite alone when managing the API separately.
+
 Open http://localhost:5173. Vite proxies `/api` to
 `http://127.0.0.1:8000` by default. If the API runs on another port, set
 `ACTION_OS_API_URL` when starting Vite.
@@ -95,7 +100,8 @@ python -m pytest -q
 ```
 
 The backend tests use temporary databases and a simulated planner. To build
-the frontend, run `npm run build` from `frontend`.
+the frontend, run `npm run build` from `frontend`. Run `npm test` there
+for development startup tests.
 
 ## Known limits
 
