@@ -198,7 +198,7 @@ def health():
 def chat(request: ChatRequest):
     proposal = generate_plan(request.message)
     if not proposal.tasks:
-        return {"reply": proposal.reply, "plan": None}
+        return {"reply": proposal.reply, "plan_id": None, "plan": None}
     tasks = [task.model_dump() for task in proposal.tasks]
     created = utc_now()
     with database() as connection:
@@ -211,6 +211,7 @@ def chat(request: ChatRequest):
         plan_id = cursor.lastrowid
     return {
         "reply": proposal.reply,
+        "plan_id": plan_id,
         "plan": {
             "id": plan_id, "user_id": request.user_id, "status": "proposed",
             "created_at": created, "available_minutes": proposal.available_minutes, "tasks": tasks,

@@ -25,6 +25,7 @@ Response
 ```json
 {
   "reply":"Here is a proposed study plan. Review it before saving.",
+  "plan_id":1,
   "plan":{
     "id":1,
     "user_id":"student-1",
@@ -40,10 +41,11 @@ Response
 }
 ```
 
-The server stores the proposal and returns its ID. No tasks are created yet.
+The server stores the proposal and returns its ID in `plan_id` and `plan.id`.
+The tasks shown in the proposal are not saved task records yet.
 The model may ask for clarification instead of proposing tasks. In that case
-`plan` is null and `reply` contains the question. Send the clarified goal
-in a new chat request.
+`plan_id` and `plan` are null and `reply` contains the question. Send the
+clarified goal in a new chat request.
 
 `available_minutes` is the time budget extracted from the user's message,
 or null when no budget was given. The server checks the sum of all task
@@ -72,8 +74,11 @@ Response
 }
 ```
 
-Approval is atomic and repeatable. A repeated approval returns the same tasks.
-A plan belonging to another user returns 404.
+Use the returned `plan_id` in the URL and the same `user_id` in the body.
+Approval is atomic and repeatable. A repeated approval returns the same tasks
+without creating duplicates. A missing plan or a different user ID returns 404.
+The client supplies the ID in this prototype. Authentication is required to
+establish who owns an ID in a deployed application.
 
 ## GET /api/tasks?user_id=student-1
 
@@ -84,6 +89,9 @@ No request body. Response
   {"id":1,"user_id":"student-1","plan_id":1,"title":"Study chapter one","minutes":40,"priority":"high","status":"pending","created_at":"2026-12-25T10:01:00Z"}
 ]
 ```
+
+The list contains only saved tasks for the supplied user ID. Proposed plans
+are excluded until approved. An unknown user has an empty list.
 
 ## Errors
 

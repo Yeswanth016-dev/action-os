@@ -25,6 +25,7 @@ def test_plan_approval(client):
     response = client.post("/api/chat", json={"user_id": "student-1", "message": "Study"})
     assert response.status_code == 200
     plan = response.json()["plan"]
+    assert response.json()["plan_id"] == plan["id"]
     assert plan["status"] == "proposed"
     assert plan["created_at"].endswith("Z")
     assert client.get("/api/tasks", params={"user_id": "student-1"}).json() == []
@@ -41,7 +42,7 @@ def test_plan_approval(client):
 def test_clarification(client, monkeypatch):
     monkeypatch.setattr(main, "generate_plan", lambda message: main.ModelPlan(reply="When?", available_minutes=None, tasks=[]))
     response = client.post("/api/chat", json={"user_id": "student-1", "message": "Study"})
-    assert response.json() == {"reply": "When?", "plan": None}
+    assert response.json() == {"reply": "When?", "plan_id": None, "plan": None}
 
 
 def test_missing_key(client, monkeypatch):
