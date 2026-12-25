@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 app = FastAPI(title="ACTION OS", version="0.1.0")
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
 
 
 def utc_datetime() -> datetime:
@@ -505,6 +506,50 @@ def check_in(session_id: int, request: FocusCheckIn):
             (row["task_id"], request.user_id),
         ).fetchone()
         return {"task": dict(task), "session_id": session_id, "status": "ended"}
+
+
+@app.get("/api/progress")
+def progress(user_id: str = Query(min_length=1, max_length=128)):
+    with database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        now = utc_datetime()
+        today = now.astimezone(IST).date()
+        active = connection.execute(
+            "SELECT * FROM os_focus_sessions WHERE user_id = ? AND state = 'active'",
+            (user_id,),
+        ).fetchone()
+        if active is not None:
+            advance_focus(connection, active, now)
+        counts = connection.execute(
+            "SELECT status, COUNT(*) AS count FROM os_tasks WHERE user_id = ? GROUP BY status",
+            (user_id,),
+        ).fetchall()
+        by_status = {row["status"]: row["count"] for row in counts}
+        sessions = connection.execute(
+            """SELECT s.*, t.title AS task_title FROM os_focus_sessions s
+            JOIN os_tasks t ON t.id = s.task_id AND t.user_id = s.user_id
+            WHERE s.user_id = ? ORDER BY s.started_at DESC, s.id DESC""",
+            (user_id,),
+        ).fetchall()
+        total_seconds = 0.0
+        todays_sessions = []
+        for session in sessions:
+            elapsed = elapsed_at(session, now)
+            total_seconds += elapsed
+            if datetime.fromisoformat(session["started_at"]).astimezone(IST).date() == today:
+                todays_sessions.append({
+                    "id": session["id"], "task_id": session["task_id"],
+                    "task_title": session["task_title"], "state": session["state"],
+                    "started_at": session["started_at"], "elapsed_seconds": math.floor(elapsed),
+                })
+        return {
+            "has_data": bool(counts or sessions),
+            "completed_tasks": by_status.get("completed", 0),
+            "open_tasks": sum(by_status.get(status, 0) for status in ("pending", "in_progress", "partly_done")),
+            "awaiting_confirmation_tasks": by_status.get("awaiting_confirmation", 0),
+            "total_focus_minutes": round(total_seconds / 60, 2),
+            "today": {"date": today.isoformat(), "timezone": "Asia/Kolkata", "sessions": todays_sessions},
+        }
 
 
 from .voice import router as voice_router

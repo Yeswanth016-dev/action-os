@@ -151,6 +151,34 @@ Unknown tasks or sessions return 404. Conflicting session states return 409.
 Invalid schedules return 422. The client supplied user ID remains the
 prototype's identity mechanism.
 
+## GET /api/progress?user_id=student-1
+
+Returns progress for the supplied user. An account with no saved tasks or
+sessions has `has_data: false` and an empty session list.
+
+```json
+{
+  "has_data":true,
+  "completed_tasks":2,
+  "open_tasks":3,
+  "awaiting_confirmation_tasks":1,
+  "total_focus_minutes":42.5,
+  "today":{
+    "date":"2026-12-26",
+    "timezone":"Asia/Kolkata",
+    "sessions":[
+      {"id":4,"task_id":5,"task_title":"Study chapter one","state":"ended","started_at":"2026-12-25T19:00:00Z","elapsed_seconds":900}
+    ]
+  }
+}
+```
+
+Open tasks include pending, in-progress and partly-done tasks. Tasks awaiting
+confirmation are counted separately. Total focus minutes include all sessions
+and exclude paused time. Today's sessions are those **started** on the current
+IST date, even if they cross midnight. Session timestamps remain in UTC.
+Active elapsed time is included up to the planned duration.
+
 ## Errors
 
 Invalid requests return 422 with a JSON detail object. Missing plans return

@@ -34,6 +34,9 @@ function getUserId() {
 
 const userId = getUserId();
 const languageFor = text => /[\u0c00-\u0c7f]/u.test(text) ? 'te-IN' : 'en-IN';
+const istTime = value => new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit',
+}).format(new Date(value));
 
 async function api(path, {method = 'GET', body} = {}) {
   const response = await fetch('/api' + path, {
@@ -69,6 +72,10 @@ function App() {
   const [voiceState, setVoiceState] = useState('idle');
   const [transcriptReady, setTranscriptReady] = useState(false);
   const [playing, setPlaying] = useState(null);
+  const [progress, setProgress] = useState(null);
+  const [progressLoading, setProgressLoading] = useState(false);
+  const [progressError, setProgressError] = useState('');
+  const [progressRefresh, setProgressRefresh] = useState(0);
   const recorderRef = useRef(null);
   const streamRef = useRef(null);
   const recordingTimer = useRef(null);
@@ -198,6 +205,29 @@ function App() {
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
+
+  useEffect(() => {
+    if (page !== 'Progress') return;
+    let active = true;
+    setProgressLoading(true);
+    setProgressError('');
+    async function loadProgress() {
+      try {
+        const result = await api('/progress?user_id=' + encodeURIComponent(userId));
+        if (active) {
+          setProgress(result);
+          setProgressError('');
+        }
+      } catch (err) {
+        if (active) setProgressError(err.message);
+      } finally {
+        if (active) setProgressLoading(false);
+      }
+    }
+    loadProgress();
+    const interval = setInterval(loadProgress, 10000);
+    return () => {active = false; clearInterval(interval);};
+  }, [page, progressRefresh]);
 
   function acceptFocus(session) {
     const receivedAt = performance.now();
@@ -476,6 +506,38 @@ function App() {
                 <button className="primary" onClick={() => setPage('My Tasks')}><ListTodo size={16}/> Open My Tasks</button>
               </>}
             </div>
+          </> : page === 'Progress' ? <>
+            <p className="sub">Your task and focus activity from saved workspace data.</p>
+            {progressLoading ? <div className="focuscard">Loading progress…</div> :
+              progressError ? <div className="focuscard" role="alert">
+                <p>Could not load progress. {progressError}</p>
+                <button className="secondary" onClick={() => setProgressRefresh(value => value + 1)}>Retry</button>
+              </div> : !progress?.has_data ? <div className="focuscard coming">
+                <div className="staticon"><ChartNoAxesCombined size={18}/></div>
+                <h2>No progress yet</h2>
+                <p>Approve a plan and run a focus session to see your activity here.</p>
+                <button className="primary backbutton" onClick={() => setPage('Command Center')}>Open Command Center</button>
+              </div> : <>
+                <div className="stats progressstats">
+                  <Stat icon={CircleCheck} value={progress.completed_tasks} label="Tasks completed"/>
+                  <Stat icon={ListTodo} value={progress.open_tasks} label="Open tasks"/>
+                  <Stat icon={Timer} value={progress.awaiting_confirmation_tasks} label="Awaiting confirmation"/>
+                  <Stat icon={ChartNoAxesCombined} value={progress.total_focus_minutes} label="Total focus minutes"/>
+                </div>
+                <div className="sectiontitle"><div><div className="eyebrow">ASIA/KOLKATA</div>
+                  <h2>Today's sessions</h2><p className="sub">{progress.today.date} · IST</p>
+                </div></div>
+                <div className="tasklist">
+                  {progress.today.sessions.length ? progress.today.sessions.map(session =>
+                    <div className="task" key={session.id}>
+                      <div className="staticon"><Timer size={17}/></div>
+                      <div className="grow"><b>{session.task_title}</b>
+                        <small>{istTime(session.started_at)} IST · {Math.round(session.elapsed_seconds / 60 * 100) / 100} min</small>
+                      </div>
+                      <span className="badge">{session.state.replaceAll('_', ' ')}</span>
+                    </div>) : <div className="empty">No focus sessions started today in IST.</div>}
+                </div>
+              </>}
           </> : <>
             <p className="sub">This workspace feature is in development.</p>
             <div className="focuscard coming"><div className="staticon"><Sparkles size={18}/></div>

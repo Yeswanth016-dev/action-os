@@ -21,6 +21,8 @@ plan, focus on one task and record what happened afterward.
 - **Focus Mode** supports start, pause, resume and end. The server tracks elapsed
   time, so the countdown can be restored after a refresh. Check in as completed,
   partly done or reschedule after ending a session.
+- **Progress** shows completed, open and awaiting-confirmation tasks, total
+  focus minutes and sessions started today in IST. It uses saved workspace data.
 - **SQLite** stores proposals, approved tasks and focus sessions across restarts.
   The API contract is in [docs/api-contract.md](docs/api-contract.md).
 
@@ -95,8 +97,8 @@ the frontend, run `npm run build` from `frontend`.
   local storage and sends it with requests. IDs are not proof of identity.
 - Focus expiry is recorded when the API next checks the session. There are no
   background notifications.
-- Progress and Memory screens are placeholders. Conversation history is not
-  retained across page reloads.
+- Memory remains a placeholder. Conversation history is not retained across
+  page reloads.
 - Voice recordings are limited to 28 seconds in the browser. Microphone access
   requires browser permission and localhost or a secure origin.
 - Deployment is not configured.
