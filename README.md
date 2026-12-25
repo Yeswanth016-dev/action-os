@@ -21,10 +21,13 @@ plan, focus on one task and record what happened afterward.
 - **Focus Mode** supports start, pause, resume and end. The server tracks elapsed
   time, so the countdown can be restored after a refresh. Check in as completed,
   partly done or reschedule after ending a session.
+- **Insights** shows seven-day focus activity and task creation counts alongside current totals.
 - **Progress** shows completed, open and awaiting-confirmation tasks, total
   focus minutes and sessions started today in IST. It uses saved workspace data.
 - **Calendar** displays scheduled tasks and events in IST, with event editing and task scheduling.
 - **Habits** supports daily check-ins, editing, deletion and streaks calculated from recorded days.
+- **My Workspace** supports notes, folders, search and pinning. Deleting a folder keeps its notes in Unfiled.
+- **Settings** controls the opening page and reduced motion for this browser.
 - **AI Memory** lets you view, confirm, edit and delete preferred language, focus duration and daily availability. Confirmed preferences are used in new plans.
 - **SQLite** stores proposals, approved tasks, focus sessions and confirmed preferences across restarts.
   The API contract is in [docs/api-contract.md](docs/api-contract.md).

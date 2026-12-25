@@ -297,3 +297,23 @@ exclusive end, up to 93 days.
   A streak counts consecutive days ending today or yesterday.
 - `DELETE /api/habits/{id}?user_id=student-1` deletes the habit and its
   check-ins and returns `{"deleted":true}`.
+
+## My Workspace
+
+`GET /api/workspace?user_id=student-1` returns `{"folders":[],"notes":[]}`
+when empty. Folder records have `id`, `user_id`, `title`, and `created_at`.
+Notes also have `folder_id` (nullable), `content`, `pinned`, and `updated_at`.
+
+- `POST /api/workspace/folders` and `PUT /api/workspace/folders/{id}`
+  accept `{"user_id":"student-1","title":"Study"}`.
+- `POST /api/workspace/notes` and `PUT /api/workspace/notes/{id}`
+  accept `{"user_id":"student-1","title":"Reading","content":"Chapter 1","folder_id":1,"pinned":false}`.
+  Folder IDs must belong to the same user. A null folder ID means Unfiled.
+- `DELETE /api/workspace/folders/{id}?user_id=student-1` moves notes to Unfiled.
+- `DELETE /api/workspace/notes/{id}?user_id=student-1` deletes the note.
+  Both delete endpoints return `{"deleted":true}`.
+
+The progress response includes `week`, seven IST dates ending today. Each
+entry contains `date`, `focus_minutes`, `sessions` and `tasks_created`.
+Focus time is attributed to the session's start date. Task counts refer to
+creation dates, and are not a completion history.

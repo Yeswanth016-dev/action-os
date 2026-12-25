@@ -76,6 +76,23 @@ def database():
                 elapsed_seconds REAL NOT NULL DEFAULT 0,
                 ended_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS os_note_folders (
+                id INTEGER PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS os_notes (
+                id INTEGER PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                folder_id INTEGER REFERENCES os_note_folders(id) ON DELETE SET NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS notes_by_user ON os_notes(user_id, updated_at);
             CREATE TABLE IF NOT EXISTS os_calendar_events (
                 id INTEGER PRIMARY KEY,
                 user_id TEXT NOT NULL,
@@ -637,18 +654,34 @@ def progress(user_id: str = Query(min_length=1, max_length=128)):
             WHERE s.user_id = ? ORDER BY s.started_at DESC, s.id DESC""",
             (user_id,),
         ).fetchall()
+        week = {(today - timedelta(days=offset)).isoformat(): {
+            "date": (today - timedelta(days=offset)).isoformat(), "focus_minutes": 0,
+            "sessions": 0, "tasks_created": 0,
+        } for offset in range(6, -1, -1)}
+        for task in connection.execute("SELECT created_at FROM os_tasks WHERE user_id = ?", (user_id,)):
+            day = datetime.fromisoformat(task["created_at"]).astimezone(IST).date().isoformat()
+            if day in week:
+                week[day]["tasks_created"] += 1
+        weekly_seconds = {day: 0.0 for day in week}
         total_seconds = 0.0
         todays_sessions = []
         for session in sessions:
             elapsed = elapsed_at(session, now)
             total_seconds += elapsed
-            if datetime.fromisoformat(session["started_at"]).astimezone(IST).date() == today:
+            session_day = datetime.fromisoformat(session["started_at"]).astimezone(IST).date().isoformat()
+            if session_day in week:
+                week[session_day]["sessions"] += 1
+                weekly_seconds[session_day] += elapsed
+            if session_day == today.isoformat():
                 todays_sessions.append({
                     "id": session["id"], "task_id": session["task_id"],
                     "task_title": session["task_title"], "state": session["state"],
                     "started_at": session["started_at"], "elapsed_seconds": math.floor(elapsed),
                 })
+        for day in week:
+            week[day]["focus_minutes"] = round(weekly_seconds[day] / 60, 2)
         return {
+            "week": list(week.values()),
             "has_data": bool(counts or sessions),
             "completed_tasks": by_status.get("completed", 0),
             "open_tasks": sum(by_status.get(status, 0) for status in ("pending", "in_progress", "partly_done")),
@@ -665,3 +698,7 @@ app.include_router(voice_router)
 from .calendar_habits import router as calendar_habits_router
 
 app.include_router(calendar_habits_router)
+
+from .workspace import router as workspace_router
+
+app.include_router(workspace_router)

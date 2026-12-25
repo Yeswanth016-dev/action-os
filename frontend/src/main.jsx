@@ -2,11 +2,12 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {
   LayoutDashboard, ListTodo, Timer, ChartNoAxesCombined, Brain, Sparkles,
-  Send, Check, ArrowUpRight, ArrowRight, Flame, LayoutGrid, CalendarDays, CircleCheck, Play, Pause, Square, Mic, Volume2
+  Send, Check, ArrowUpRight, ArrowRight, Flame, LayoutGrid, CalendarDays, FolderOpen, Settings, Menu, X, CircleCheck, Play, Pause, Square, Mic, Volume2
 } from 'lucide-react';
 import './style.css';
 import {BrandMark, Illustration, Landscape} from './Illustrations.jsx';
 import {CalendarPage, HabitsPage} from './CalendarHabits.jsx';
+import {WorkspacePage, SettingsPage} from './WorkspacePages.jsx';
 
 const navigation = [
   ['Dashboard', LayoutGrid],
@@ -15,15 +16,26 @@ const navigation = [
   ['Focus Studio', Timer],
   ['Calendar', CalendarDays],
   ['Habits', Flame],
+  ['My Workspace', FolderOpen],
   ['Insights', ChartNoAxesCombined],
   ['AI Memory', Brain],
+  ['Settings', Settings],
 ];
 
 const pageHashes = {
   'Landing': '#home', 'Dashboard': '#dashboard', 'Command Center': '#command', 'My Tasks': '#tasks', 'Focus Studio': '#focus',
-  'Calendar': '#calendar', 'Habits': '#habits', 'Insights': '#progress', 'AI Memory': '#memory',
+  'Calendar': '#calendar', 'Habits': '#habits', 'My Workspace': '#workspace', 'Insights': '#progress', 'AI Memory': '#memory', 'Settings': '#settings',
 };
+const defaultSettings = {startPage:'Landing', reduceMotion:false};
+function readSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('action-os-display-settings') || '{}');
+    return {startPage:['Landing','Dashboard','Command Center'].includes(saved.startPage) ? saved.startPage : 'Landing',
+      reduceMotion:saved.reduceMotion === true};
+  } catch {return defaultSettings;}
+}
 function pageFromHash() {
+  if (!window.location.hash) return readSettings().startPage;
   return Object.keys(pageHashes).find(page => pageHashes[page] === window.location.hash) || 'Landing';
 }
 
@@ -59,6 +71,12 @@ async function api(path, {method = 'GET', body} = {}) {
 
 function App() {
   const [page, setCurrentPage] = useState(pageFromHash);
+  const [settings, setSettings] = useState(readSettings);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    document.documentElement.classList.toggle('reduce-motion', settings.reduceMotion);
+    localStorage.setItem('action-os-display-settings', JSON.stringify(settings));
+  }, [settings]);
   const [tasks, setTasks] = useState([]);
   const [taskFilter, setTaskFilter] = useState('All');
   const [input, setInput] = useState('');
@@ -202,6 +220,7 @@ function App() {
   }
 
   function setPage(next) {
+    setMenuOpen(false);
     window.scrollTo({top: 0, behavior: 'instant'});
     window.location.hash = pageHashes[next];
     setCurrentPage(next);
@@ -385,8 +404,10 @@ function App() {
         <BrandMark id="sidebarBrand"/>
         <div>ACTION <strong>OS</strong><small>EXECUTION WORKSPACE</small></div>
       </button>
+      <button className="mobilemenu secondary" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
+        aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={19}/> : <Menu size={19}/>} Menu</button>
       <div className="navlabel">WORKSPACE</div>
-      <nav aria-label="Workspace">
+      <nav aria-label="Workspace" className={menuOpen ? 'menuopen' : ''}>
         {navigation.map(([name, Icon]) => <button key={name} title={name} aria-label={name}
           className={page === name ? 'selected' : ''} onClick={() => {setPage(name); setError('');}}>
           <Icon size={19}/>{name}
@@ -406,6 +427,8 @@ function App() {
           onStart={id => focusAction('start', id)} onRetry={() => setProgressRefresh(value => value + 1)} onNavigate={setPage}/> :
         page === 'Calendar' ? <CalendarPage api={api} userId={userId} tasks={tasks} refreshTasks={refreshTasks}/> :
         page === 'Habits' ? <HabitsPage api={api} userId={userId}/> :
+        page === 'My Workspace' ? <WorkspacePage api={api} userId={userId}/> :
+        page === 'Settings' ? <SettingsPage settings={settings} onSettings={setSettings} onMemory={() => setPage('AI Memory')}/> :
         page === 'Command Center' ? <>
           <div className="eyebrow"><span className="dot"/> YOUR AI WORKSPACE</div>
           <h1>Command Center</h1>
@@ -567,6 +590,7 @@ function App() {
                   <Stat icon={Timer} value={progress.awaiting_confirmation_tasks} label="Awaiting confirmation"/>
                   <Stat icon={ChartNoAxesCombined} value={progress.total_focus_minutes} label="Total focus minutes"/>
                 </div>
+                <WeeklyInsights week={progress.week || []}/>
                 <div className="sectiontitle"><div><div className="eyebrow">ASIA/KOLKATA</div>
                   <h2>Today's sessions</h2><p className="sub">{progress.today.date} · IST</p>
                 </div></div>
@@ -591,12 +615,12 @@ function App() {
 function Landing({onNavigate}) {
   return <div className="landing">
     <div className="landingtop">
-      <button className="brand brandlink" onClick={() => window.scrollTo({top: 0, behavior: 'smooth'})} aria-label="ACTION OS home">
+      <button className="brand brandlink" onClick={() => window.scrollTo({top: 0, behavior: readSettings().reduceMotion ? 'instant' : 'smooth'})} aria-label="ACTION OS home">
         <BrandMark id="landingBrand"/><div>ACTION <strong>OS</strong></div>
       </button>
       <nav className="landingnav" aria-label="Landing navigation">
-        <a href="#landing-features" onClick={event => {event.preventDefault(); document.getElementById('landing-features')?.scrollIntoView({behavior:'smooth'});}}>Features</a>
-        <a href="#landing-about" onClick={event => {event.preventDefault(); document.getElementById('landing-about')?.scrollIntoView({behavior:'smooth'});}}>About</a>
+        <a href="#landing-features" onClick={event => {event.preventDefault(); document.getElementById('landing-features')?.scrollIntoView({behavior:readSettings().reduceMotion ? 'instant' : 'smooth'});}}>Features</a>
+        <a href="#landing-about" onClick={event => {event.preventDefault(); document.getElementById('landing-about')?.scrollIntoView({behavior:readSettings().reduceMotion ? 'instant' : 'smooth'});}}>About</a>
       </nav>
       <button className="primary" onClick={() => onNavigate('Dashboard')}>Open workspace <ArrowRight size={16}/></button>
     </div>
@@ -771,6 +795,7 @@ function MemorySettings() {
 
   return <>
     <p className="sub">Choose which preferences ACTION OS may use when planning.</p>
+    <div className="memorylayout">
     <div className="focuscard memorycard">
       <div className="cardhead"><h2>Planning preferences</h2><div className="staticon"><Brain size={18}/></div></div>
       {loading ? <p className="empty">Loading preferences…</p> :
@@ -812,7 +837,41 @@ function MemorySettings() {
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="memoryhint" role="status">{notice}</p>}
     </div>
+    <div className="calendarpanel memoryartpanel"><div className="memoryart" aria-hidden="true"><Brain size={98} strokeWidth={1.2}/></div>
+      <h2>Your planning defaults</h2><p>Only preferences you confirm are saved and used in new plans.</p>
+    </div>
+    </div>
   </>;
+}
+
+function WeeklyInsights({week}) {
+  const maximum = Math.max(0, ...week.map(day => day.focus_minutes));
+  const totalSessions = week.reduce((sum, day) => sum + day.sessions, 0);
+  const totalCreated = week.reduce((sum, day) => sum + day.tasks_created, 0);
+  return <section className="calendarpanel weeklyinsights">
+    <div className="cardhead"><div><div className="eyebrow">LAST 7 DAYS · IST</div><h2>Focus activity</h2></div>
+      <span className="badge">{totalSessions} sessions</span></div>
+    {maximum === 0 ? <p className="focusstate">No focus minutes recorded in the last 7 days.</p> :
+      <div className="linechart" role="img" aria-label={'Focus minutes by session start date: ' +
+        week.map(day => day.date + ', ' + day.focus_minutes + ' minutes').join('; ')}>
+        <svg viewBox="0 0 700 150" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="focusArea" x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="#a580ff" stopOpacity=".55"/><stop offset="1" stopColor="#7655df" stopOpacity=".03"/>
+          </linearGradient></defs>
+          {[20,75,130].map(y => <path key={y} d={'M 0 ' + y + ' H 700'} stroke="#393b56" strokeDasharray="4 5"/>)}
+          <polygon points={'0,140 ' + week.map((day, i) => (i * 700 / (week.length - 1)) + ',' +
+            (130 - day.focus_minutes / maximum * 110)).join(' ') + ' 700,140'} fill="url(#focusArea)"/>
+          <polyline points={week.map((day, i) => (i * 700 / (week.length - 1)) + ',' +
+            (130 - day.focus_minutes / maximum * 110)).join(' ')} fill="none" stroke="#b99aff" strokeWidth="3" vectorEffect="non-scaling-stroke"/>
+          {week.map((day, i) => <circle key={day.date} cx={i * 700 / (week.length - 1)}
+            cy={130 - day.focus_minutes / maximum * 110} r="4" fill="#c4b2ff"/>)}
+        </svg>
+        <div className="chartlabels">{week.map(day => <span key={day.date}>
+          <b>{day.focus_minutes}m</b><small>{new Intl.DateTimeFormat('en-IN', {weekday:'short', timeZone:'UTC'}).format(new Date(day.date + 'T12:00:00Z'))}</small>
+        </span>)}</div>
+      </div>}
+    <p className="memoryhint">{totalCreated} tasks created in this period. Focus time is grouped by session start date.</p>
+  </section>;
 }
 
 function Stat({icon: Icon, value, label}) {
