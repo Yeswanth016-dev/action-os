@@ -168,3 +168,113 @@ textarea::placeholder { color: #929ab8; }
   nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   nav button { overflow-wrap: anywhere; }
 }
+
+/* Part 1 layouts */
+.brandlink { border: 0; background: none; color: var(--text); text-align: left; }
+.brandmark { width: 39px; height: 42px; flex-shrink: 0; filter: drop-shadow(0 0 9px #825aff44); }
+.brandlink { width: 100%; }
+.textbutton { display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; color: #c0a8ff; border: 0; background: none; font-size: 13px; font-weight: 650; }
+.textbutton:hover { color: #e5d6ff; }
+.illustration { display: block; width: 100%; height: auto; pointer-events: none; }
+.landing { overflow: hidden; min-height: 100vh; background: #0b0d1d; }
+.landingtop { height: 76px; padding: 0 max(5%, calc((100vw - 1350px) / 2)); display: flex; align-items: center; gap: 25px; border-bottom: 1px solid #302741; background: #0c0e20; }
+.landingtop .brand { width: auto; padding: 0; }
+.landingnav { display: flex; gap: 22px; margin-left: auto; }
+.landingnav a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
+.landingnav a:hover { color: white; }
+.landingtop .primary, .landingactions .primary { background: linear-gradient(110deg, #7543ef, #a74ee8 60%, #eb956c); }
+.landinghero { position: relative; isolation: isolate; min-height: clamp(440px, 47vw, 650px); overflow: hidden; display: flex; align-items: center; padding: 55px max(5%, calc((100vw - 1350px) / 2)); background: radial-gradient(ellipse at 90% 12%, #744557 0, #2a203c 26%, transparent 53%), radial-gradient(ellipse at 8% 0%, #3b265b 0, transparent 38%), #101126; }
+.landscape { position: absolute; z-index: -1; width: 100%; height: 100%; inset: 0; opacity: .95; }
+.landingcopy { position: relative; z-index: 2; width: min(52%, 620px); padding: 15px 0 50px; }
+.landingcopy h1 { font-size: clamp(48px, 6.4vw, 92px); line-height: 1.04; margin: 15px 0 8px; letter-spacing: -.07em; }
+.landingcopy h1 span { color: #b589ff; }
+.landingcopy h2 { font-size: clamp(22px, 2.8vw, 39px); }
+.landingcopy p { color: #c3c8e2; max-width: 440px; font-size: clamp(15px, 1.45vw, 20px); }
+.landingactions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 24px; }
+.landingart { position: absolute; z-index: 1; width: min(40%, 530px); right: 6%; top: 20%; filter: drop-shadow(0 12px 24px #09071770); }
+.landingfeatures, .landingabout { max-width: 1350px; margin: auto; padding: 38px 5%; }
+.landingfeatures h2 { margin: 7px 0 20px; }
+.featuregrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.featurecard, .dashboardcard { border: 1px solid #34334f; background: linear-gradient(145deg, #1d2038, #141729); border-radius: 16px; color: var(--text); }
+.featurecard { display: grid; grid-template-columns: 1fr auto; gap: 8px; text-align: left; padding: 19px; }
+.featurecard .staticon, .featurecard b, .featurecard span:not(.staticon) { grid-column: 1 / -1; }
+.featurecard > svg { grid-column: 2; grid-row: 1; color: #bba2ff; }
+.featurecard span:not(.staticon) { color: var(--muted); font-size: 14px; }
+.featurecard:hover, .dashboardcard:hover { border-color: #69548d; }
+.landingabout { padding-top: 0; color: var(--muted); }
+.landingabout h2 { color: var(--text); }
+.dashboardheading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dashboardgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.dashboardcard { padding: 20px; min-width: 0; }
+.dashboardcard h2 { font-size: 20px; margin: 10px 0 3px; }
+.dashboardcard p { color: var(--muted); font-size: 14px; margin: 6px 0 11px; }
+.dashboardcard .cardhead h2 { margin: 0; }
+.dashboardcommand { background: radial-gradient(ellipse at 95% 0%, #70436166, transparent 45%), linear-gradient(130deg, #322251, #211c39); border-color: #5c4678; }
+.dashrow { display: flex; align-items: center; gap: 9px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.dashrow small { color: var(--muted); white-space: nowrap; }
+.schedulemark { width: 9px; height: 9px; border-radius: 3px; background: #d58b79; }
+.commandhero { min-height: 172px; align-items: center; padding-right: 28%; }
+.commandhero .illustration { position: absolute; right: 0; width: min(31%, 250px); top: 50%; transform: translateY(-50%); z-index: 0; }
+.taskslayout, .focuslayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 25%); gap: 16px; align-items: start; }
+.taskart, .focusart { margin-top: 17px; border: 1px solid #38304e; border-radius: 17px; overflow: hidden; background: radial-gradient(ellipse at 50% 60%, #473061, #18182d 70%); }
+.focuslayout { grid-template-columns: minmax(0, 1fr) minmax(180px, 35%); }
+.focuslayout .focuscard { text-align: center; }
+.focuslayout .focuscard > .eyebrow { justify-content: center; }
+.focuslayout .timerdial { margin: 20px auto; background: conic-gradient(#62d9ef var(--progress, 100%), #59415d 0); }
+.focuslayout .focusactions { justify-content: center; }
+.focuslayout .focus-empty-icon { margin: 20px auto 8px; }
+@media (max-width: 900px) {
+  .commandhero { padding-right: 25%; }
+  .taskslayout, .focuslayout { grid-template-columns: minmax(0, 1fr) minmax(110px, 24%); }
+}
+@media (max-width: 760px) {
+  nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .brandmark { width: 30px; height: 32px; }
+  .landingtop { height: auto; min-height: 60px; padding: 10px 4%; gap: 10px; }
+  .landingnav { display: none; }
+  .landingtop .primary { margin-left: auto; font-size: 12px; padding: 9px; }
+  .landinghero { min-height: 510px; align-items: flex-start; padding: 24px 4%; }
+  .landingcopy { width: 100%; padding: 0; }
+  .landingcopy h1 { font-size: 49px; }
+  .landingcopy p { max-width: 350px; font-size: 15px; }
+  .landingart { width: 54%; top: auto; bottom: 8px; right: 4%; }
+  .landscape { opacity: .7; }
+  .featuregrid, .dashboardgrid { grid-template-columns: 1fr; }
+  .landingfeatures, .landingabout { padding-left: 4%; padding-right: 4%; }
+  .dashboardheading { align-items: flex-start; flex-wrap: wrap; margin-bottom: 14px; }
+  .commandhero { padding: 15px 25% 15px 15px; min-height: 115px; }
+  .commandhero .heroicon { display: none; }
+  .commandhero .illustration { width: 29%; }
+  .taskslayout, .focuslayout { grid-template-columns: 1fr; }
+  .taskart, .focusart { display: none; }
+}
+.dashboardheading { margin-bottom: 22px; }
+.dashboardheading .sub { margin-bottom: 12px; }
+.completionwidget { display: flex; align-items: center; gap: 12px; padding: 11px 15px; border: 1px solid #39344f; border-radius: 15px; background: linear-gradient(125deg, #22213d, #181a30); }
+.completionring { width: 58px; height: 58px; border-radius: 50%; padding: 5px; background: conic-gradient(#65d4dd var(--completion), #48415e 0); }
+.completionring span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: #1c1e35; font-size: 13px; font-weight: 700; }
+.completionwidget b, .completionwidget small { display: block; }
+.completionwidget small { color: var(--muted); font-size: 12px; margin-top: 4px; }
+@media (max-width: 760px) {
+  .completionwidget { margin-top: 4px; }
+}
+.taskfilters { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 0; }
+.taskfilters button { border: 1px solid #353653; border-radius: 9px; padding: 8px 14px; background: #1a1d33; color: var(--muted); font-size: 13px; font-weight: 600; }
+.taskfilters button.active { background: linear-gradient(120deg, #5937a5, #7139b2); border-color: #9265d3; color: white; }
+.taskempty { min-height: 165px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 7px; }
+.taskempty svg { color: #b69aff; }
+.taskempty b { color: var(--text); font-size: 17px; }
+.taskempty span { font-size: 14px; }
+.focusdetails { padding: 16px; border-top: 1px solid #413452; background: #181a2e; }
+.focusdetails h2 { font-size: 18px; margin: 7px 0; }
+.focusdetails p { color: var(--muted); font-size: 13px; margin: 5px 0; }
+.focusdetails b { color: var(--text); }
+.focusstate { text-transform: none; }
+.dashboardsecondary { margin-top: 16px; }
+.dashboardsecondary .dashboardcard { padding: 15px 18px; }
+.dashboardsecondary .staticon { float: left; margin-right: 10px; }
+.dashboardsecondary .dashboardcard h2 { margin: 5px 0 9px; }
+.dashboardsecondary .dashboardcard p, .dashboardsecondary .dashboardcard button { clear: both; }
+.progressstats .stat:nth-child(2) .staticon { color: #79d9db; background: #1c3944; border-color: #315563; }
+.progressstats .stat:nth-child(3) .staticon { color: #f5b184; background: #41303d; border-color: #67404b; }
+.progressstats .stat:nth-child(4) .staticon { color: #a5b5ff; background: #283052; border-color: #414b77; }

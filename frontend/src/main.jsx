@@ -2,11 +2,13 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {
   LayoutDashboard, ListTodo, Timer, ChartNoAxesCombined, Brain, Sparkles,
-  Send, Check, ArrowUpRight, CalendarDays, CircleCheck, Play, Pause, Square, Mic, Volume2
+  Send, Check, ArrowUpRight, ArrowRight, Home, LayoutGrid, CalendarDays, CircleCheck, Play, Pause, Square, Mic, Volume2
 } from 'lucide-react';
 import './style.css';
+import {BrandMark, Illustration, Landscape} from './Illustrations.jsx';
 
 const navigation = [
+  ['Dashboard', LayoutGrid],
   ['Command Center', LayoutDashboard],
   ['My Tasks', ListTodo],
   ['Focus Studio', Timer],
@@ -15,11 +17,11 @@ const navigation = [
 ];
 
 const pageHashes = {
-  'Command Center': '#command', 'My Tasks': '#tasks', 'Focus Studio': '#focus',
+  'Landing': '#home', 'Dashboard': '#dashboard', 'Command Center': '#command', 'My Tasks': '#tasks', 'Focus Studio': '#focus',
   'Insights': '#progress', 'AI Memory': '#memory',
 };
 function pageFromHash() {
-  return Object.keys(pageHashes).find(page => pageHashes[page] === window.location.hash) || 'Command Center';
+  return Object.keys(pageHashes).find(page => pageHashes[page] === window.location.hash) || 'Landing';
 }
 
 function getUserId() {
@@ -55,6 +57,7 @@ async function api(path, {method = 'GET', body} = {}) {
 function App() {
   const [page, setCurrentPage] = useState(pageFromHash);
   const [tasks, setTasks] = useState([]);
+  const [taskFilter, setTaskFilter] = useState('All');
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState([]);
   const [proposal, setProposal] = useState(null);
@@ -196,6 +199,7 @@ function App() {
   }
 
   function setPage(next) {
+    window.scrollTo({top: 0, behavior: 'instant'});
     window.location.hash = pageHashes[next];
     setCurrentPage(next);
   }
@@ -207,7 +211,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (page !== 'Insights') return;
+    if (!['Insights', 'Dashboard', 'Focus Studio'].includes(page)) return;
     let active = true;
     setProgressLoading(true);
     setProgressError('');
@@ -370,12 +374,14 @@ function App() {
   const completed = tasks.filter(task => task.status === 'completed').length;
   const open = tasks.filter(task => ['pending', 'in_progress', 'partly_done'].includes(task.status)).length;
 
+  if (page === 'Landing') return <Landing onNavigate={setPage}/>;
+
   return <div className="shell">
     <aside>
-      <div className="brand">
-        <div className="mark" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="brandGradient" x1="0" y1="1" x2="1" y2="0"><stop stopColor="#8150ff"/><stop offset=".54" stopColor="#b778ff"/><stop offset="1" stopColor="#ffc47c"/></linearGradient></defs><path fill="url(#brandGradient)" d="M19 5h9l18 37H34L23 17 13 42H2z"/><path fill="#ab72ff" d="M20 31h10l-5 8H16z"/></svg></div>
+      <button className="brand brandlink" onClick={() => setPage('Landing')} aria-label="Open landing page">
+        <BrandMark id="sidebarBrand"/>
         <div>ACTION <strong>OS</strong><small>EXECUTION WORKSPACE</small></div>
-      </div>
+      </button>
       <div className="navlabel">WORKSPACE</div>
       <nav aria-label="Workspace">
         {navigation.map(([name, Icon]) => <button key={name} title={name} aria-label={name}
@@ -392,16 +398,19 @@ function App() {
       </header>
       <section className="content">
         {error && <div className="error" role="alert">{error}<button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
-        {page === 'Command Center' ? <>
+        {page === 'Dashboard' ? <Dashboard tasks={tasks} focus={focus} progress={progress}
+          loading={loading || progressLoading} error={progressError}
+          onStart={id => focusAction('start', id)} onRetry={() => setProgressRefresh(value => value + 1)} onNavigate={setPage}/> :
+        page === 'Command Center' ? <>
           <div className="eyebrow"><span className="dot"/> YOUR AI WORKSPACE</div>
           <h1>Command Center</h1>
           <p className="sub">Turn your intentions into a clear path forward.</p>
-          <div className="hero">
+          <div className="hero commandhero">
             <div className="heroicon"><Sparkles size={22}/></div>
             <div><div className="eyebrow light">ACTION OS AGENT</div>
               <h2>What would you like to get done?</h2>
               <p>Describe your goal. I’ll help you break it into actionable steps.</p>
-            </div><div className="orb"/>
+            </div><Illustration kind="robot"/>
           </div>
           <div className="composer">
             <div className="cardhead"><b>Agent conversation</b><span className="online"><i/> {connected ? 'Ready' : 'Connecting'}</span></div>
@@ -466,8 +475,20 @@ function App() {
           <h1>{page}</h1>
           {page === 'My Tasks' ? <>
             <p className="sub">Your saved tasks from approved plans.</p>
+            <div className="taskfilters" role="group" aria-label="Filter tasks">
+              {['All', 'Open', 'Awaiting', 'Completed'].map(filter => <button key={filter}
+                className={taskFilter === filter ? 'active' : ''} aria-pressed={taskFilter === filter}
+                onClick={() => setTaskFilter(filter)}>{filter}</button>)}
+            </div>
+            <div className="taskslayout">
             <div className="tasklist">
-              {loading ? <div className="empty">Loading tasks…</div> : tasks.length ? tasks.map(task =>
+              {loading ? <div className="empty">Loading tasks…</div> : tasks.filter(task =>
+                taskFilter === 'All' || (taskFilter === 'Open' && ['pending', 'in_progress', 'partly_done'].includes(task.status)) ||
+                (taskFilter === 'Awaiting' && task.status === 'awaiting_confirmation') ||
+                (taskFilter === 'Completed' && task.status === 'completed')).length ? tasks.filter(task =>
+                taskFilter === 'All' || (taskFilter === 'Open' && ['pending', 'in_progress', 'partly_done'].includes(task.status)) ||
+                (taskFilter === 'Awaiting' && task.status === 'awaiting_confirmation') ||
+                (taskFilter === 'Completed' && task.status === 'completed')).map(task =>
                 <div className="task" key={task.id}>
                   <div className="staticon"><ListTodo size={17}/></div>
                   <div className="grow"><b>{task.title}</b><small>{task.minutes} min · {task.status}</small></div>
@@ -475,12 +496,18 @@ function App() {
                   {task.scheduled_at && <small>Scheduled {new Date(task.scheduled_at).toLocaleString()}</small>}
                   <button className="secondary" disabled={focusBusy || !!focus || !['pending', 'partly_done'].includes(task.status)}
                     onClick={() => focusAction('start', task.id)}><Play size={15}/> Start</button>
-                </div>) : <div className="empty">No saved tasks yet. Create and approve a plan in Command Center.</div>}
+                </div>) : <div className="empty taskempty"><ListTodo size={23}/>
+                  <b>{tasks.length ? 'No matching tasks' : 'No saved tasks yet'}</b>
+                  <span>{tasks.length ? 'Choose another filter to see your tasks.' : 'Create and approve a plan in Command Center.'}</span>
+                </div>}
+            </div>
+            <div className="taskart"><Illustration kind="clipboard"/></div>
             </div>
             {focus && <button className="secondary backbutton" onClick={() => setPage('Focus Studio')}>View focus session</button>}
             <button className="primary backbutton" onClick={() => setPage('Command Center')}><Sparkles size={16}/> Open Command Center</button>
           </> : page === 'Focus Studio' ? <>
             <p className="sub">Focus on one task and check in when your session ends.</p>
+            <div className="focuslayout">
             <div className="focuscard">
               <div className="eyebrow">FOCUS SESSION</div>
               {focus ? <>
@@ -507,6 +534,15 @@ function App() {
                 <p className="focusstate">Choose a saved task to start a focus session.</p>
                 <button className="primary" onClick={() => setPage('My Tasks')}><ListTodo size={16}/> Open My Tasks</button>
               </>}
+            </div>
+            <div className="focusart"><Illustration kind="focus"/>
+              <div className="focusdetails"><div className="eyebrow">SESSION OVERVIEW</div>
+                <h2>Focus activity</h2>
+                {progress && !progressError ? <><p><b>{progress.total_focus_minutes} min</b> total focus time</p>
+                  <p><b>{progress.today.sessions.length}</b> sessions started today in IST</p></> :
+                  <p>{progressError ? 'Focus activity unavailable.' : 'Loading activity…'}</p>}
+              </div>
+            </div>
             </div>
           </> : page === 'Insights' ? <>
             <p className="sub">Your task and focus activity from saved workspace data.</p>
@@ -545,6 +581,101 @@ function App() {
       </section>
     </main>
   </div>;
+}
+
+function Landing({onNavigate}) {
+  return <div className="landing">
+    <div className="landingtop">
+      <button className="brand brandlink" onClick={() => window.scrollTo({top: 0, behavior: 'smooth'})} aria-label="ACTION OS home">
+        <BrandMark id="landingBrand"/><div>ACTION <strong>OS</strong></div>
+      </button>
+      <nav className="landingnav" aria-label="Landing navigation">
+        <a href="#landing-features" onClick={event => {event.preventDefault(); document.getElementById('landing-features')?.scrollIntoView({behavior:'smooth'});}}>Features</a>
+        <a href="#landing-about" onClick={event => {event.preventDefault(); document.getElementById('landing-about')?.scrollIntoView({behavior:'smooth'});}}>About</a>
+      </nav>
+      <button className="primary" onClick={() => onNavigate('Dashboard')}>Open workspace <ArrowRight size={16}/></button>
+    </div>
+    <section className="landinghero">
+      <Landscape/>
+      <div className="landingcopy">
+        <div className="eyebrow"><span className="dot"/> PERSONAL EXECUTION WORKSPACE</div>
+        <h1>ACTION <span>OS</span></h1>
+        <h2>From Intention to Execution.</h2>
+        <p>Your AI execution assistant that plans, tracks and helps you turn everyday goals into focused action.</p>
+        <div className="landingactions">
+          <button className="primary" onClick={() => onNavigate('Dashboard')}>Get started <ArrowRight size={17}/></button>
+          <button className="secondary" onClick={() => onNavigate('Command Center')}><Sparkles size={16}/> Open Command Center</button>
+        </div>
+      </div>
+      <div className="landingart"><Illustration kind="robot"/></div>
+    </section>
+    <section id="landing-features" className="landingfeatures">
+      <div className="eyebrow">EXPLORE THE WORKSPACE</div><h2>Plan. Execute. Achieve.</h2>
+      <div className="featuregrid">
+        {[[Sparkles, 'Command Center', 'Turn a goal into a plan for review.'],
+          [ListTodo, 'My Tasks', 'View tasks from approved plans.'],
+          [Timer, 'Focus Studio', 'Work through a task and check in.']].map(([Icon, name, description]) =>
+          <button className="featurecard" key={name} onClick={() => onNavigate(name)}>
+            <span className="staticon"><Icon size={19}/></span><b>{name}</b><span>{description}</span><ArrowUpRight size={16}/>
+          </button>)}
+      </div>
+    </section>
+    <section id="landing-about" className="landingabout"><h2>About ACTION OS</h2>
+      <p>Review AI-generated plans before saving tasks. Use Focus Studio to track time and record your check-in.</p>
+    </section>
+  </div>;
+}
+
+function Dashboard({tasks, focus, progress, loading, error, onRetry, onNavigate, onStart}) {
+  const next = tasks.find(task => ['pending', 'partly_done'].includes(task.status));
+  const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit'});
+  const dayKey = date => today.formatToParts(date).filter(part => ['year','month','day'].includes(part.type)).map(part => part.value).join('-');
+  const scheduled = tasks.filter(task => task.scheduled_at && dayKey(new Date(task.scheduled_at)) === dayKey(new Date()))
+    .sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at));
+  const total = progress ? progress.completed_tasks + progress.open_tasks + progress.awaiting_confirmation_tasks : 0;
+  const completion = total ? Math.round(progress.completed_tasks / total * 100) : 0;
+  return <>
+    <div className="eyebrow"><span className="dot"/> YOUR WORKSPACE</div>
+    <div className="dashboardheading"><div><h1>Dashboard</h1><p className="sub">Your tasks and focus activity at a glance.</p></div>
+      {!loading && progress && !error && <div className="completionwidget">
+        <div className="completionring" style={{'--completion': completion + '%'}}><span>{completion}%</span></div>
+        <div><b>Task progress</b><small>{total ? progress.completed_tasks + ' of ' + total + ' tasks completed' : 'No tasks yet'}</small></div>
+      </div>}
+    </div>
+    {error && <div className="error" role="alert">Could not load Insights. {error} <button onClick={onRetry}>Retry</button></div>}
+    <div className="dashboardgrid">
+      <div className="dashboardcard dashboardcommand"><div className="staticon"><Sparkles size={19}/></div>
+        <h2>AI Command Center</h2><p>Describe your goal and review a plan before saving.</p>
+        <button className="secondary" onClick={() => onNavigate('Command Center')}>Open conversation <ArrowRight size={15}/></button>
+      </div>
+      <div className="dashboardcard"><div className="cardhead"><h2>Today's schedule</h2><span className="badge">IST</span></div>
+        {loading ? <p>Loading…</p> : scheduled.length ? scheduled.map(task => <div className="dashrow" key={task.id}>
+          <span className="schedulemark"/><span className="grow">{task.title}</span><small>{istTime(task.scheduled_at)}</small>
+        </div>) : <p>No tasks scheduled for today.</p>}
+        <button className="textbutton" onClick={() => onNavigate('My Tasks')}>View tasks <ArrowRight size={14}/></button>
+      </div>
+    </div>
+    <div className="sectiontitle"><div><div className="eyebrow">RECORDED ACTIVITY</div><h2>Workspace overview</h2></div></div>
+    {loading ? <div className="empty panel-empty">Loading activity…</div> : progress && !error ?
+      <div className="stats progressstats">
+        <Stat icon={CircleCheck} value={progress.completed_tasks} label="Tasks completed"/>
+        <Stat icon={ListTodo} value={progress.open_tasks} label="Open tasks"/>
+        <Stat icon={Timer} value={progress.awaiting_confirmation_tasks} label="Awaiting confirmation"/>
+        <Stat icon={ChartNoAxesCombined} value={progress.total_focus_minutes} label="Focus minutes"/>
+      </div> : null}
+    <button className="textbutton" onClick={() => onNavigate('Insights')}>View Insights <ArrowRight size={14}/></button>
+    <div className="dashboardgrid dashboardsecondary">
+      <div className="dashboardcard"><div className="staticon"><ListTodo size={19}/></div><h2>Next task</h2>
+        {loading ? <p>Loading…</p> : next ? <><p className="nexttitle">{next.title} · {next.minutes} min</p>
+          <button className="primary" disabled={!!focus} onClick={() => onStart(next.id)}><Play size={15}/> Start focus</button></> :
+          <><p>No open tasks yet.</p><button className="textbutton" onClick={() => onNavigate('My Tasks')}>Open My Tasks <ArrowRight size={14}/></button></>}
+      </div>
+      <div className="dashboardcard"><div className="staticon"><Timer size={19}/></div><h2>Focus Studio</h2>
+        <p>{focus ? focus.session.task_title : 'No active focus session.'}</p>
+        <button className="textbutton" onClick={() => onNavigate('Focus Studio')}>Open Focus Studio <ArrowRight size={14}/></button>
+      </div>
+    </div>
+  </>;
 }
 
 const emptyPreferences = {preferred_language: '', focus_minutes: '', daily_available_minutes: ''};
