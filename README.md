@@ -1,0 +1,97 @@
+# ACTION OS
+
+ACTION OS turns everyday goals into plans, saved tasks and focus sessions.
+
+## The problem
+
+Students and individuals often know what they want to finish but struggle to
+break it into manageable steps and follow through. ACTION OS lets them review a
+plan, focus on one task and record what happened afterward.
+
+## What works today
+
+- **Command Center** accepts a goal and displays a proposed plan for approval.
+  Tasks are saved only after approval. Plans respect the time budget returned
+  by the model, including breaks.
+- **My Tasks** lists saved tasks for the current local user and can start a focus
+  session.
+- **Focus Mode** supports start, pause, resume and end. The server tracks elapsed
+  time, so the countdown can be restored after a refresh. Check in as completed,
+  partly done or reschedule after ending a session.
+- **SQLite** stores proposals, approved tasks and focus sessions across restarts.
+  The API contract is in [docs/api-contract.md](docs/api-contract.md).
+
+## How Sarvam is used
+
+The FastAPI backend calls `sarvam-105b` through the official `sarvamai` Python
+SDK. It requests structured JSON, validates the plan and checks its task
+minutes against the extracted time budget. Invalid or over-budget output gets
+one retry. A missing key or unavailable planning service returns an error.
+The browser does not receive the Sarvam key.
+
+## Local setup
+
+Use Python 3.12 and Node.js 20.19 or newer. Run the following from the
+`action-os` directory.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements-dev.txt
+cp -n .env.example .env
+```
+
+Set `SARVAM_API_KEY` in `.env` to your Sarvam key. The default
+`DATABASE_URL=sqlite:///./action_os.db` places the database in the project
+root. Relative SQLite paths are resolved from that root.
+
+### Run the API
+
+From `action-os` with the virtual environment activated
+
+```sh
+python -m uvicorn app.main:app --app-dir backend --env-file .env --reload
+```
+
+The API listens at http://127.0.0.1:8000 and its interactive documentation is at
+http://127.0.0.1:8000/docs.
+
+### Run the frontend
+
+In a second terminal, from `action-os`
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://localhost:5173. Vite proxies `/api` to
+`http://127.0.0.1:8000` by default. If the API runs on another port, set
+`ACTION_OS_API_URL` when starting Vite.
+
+```sh
+ACTION_OS_API_URL=http://127.0.0.1:8001 npm run dev
+```
+
+### Tests and build
+
+From `action-os` with the virtual environment activated
+
+```sh
+cd backend
+python -m pytest -q
+```
+
+The backend tests use temporary databases and a simulated planner. To build
+the frontend, run `npm run build` from `frontend`.
+
+## Known limits
+
+- There is no login or authentication. The browser stores a local user ID in
+  local storage and sends it with requests. IDs are not proof of identity.
+- Focus expiry is recorded when the API next checks the session. There are no
+  background notifications.
+- Progress and Memory screens are placeholders. Conversation history is not
+  retained across page reloads.
+- Voice input, spoken responses and deployment are not implemented.
