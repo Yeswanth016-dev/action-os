@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {
-  LayoutDashboard, ListTodo, Timer, ChartNoAxesCombined, Sparkles,
+  LayoutDashboard, ListTodo, Timer, ChartNoAxesCombined, Brain, Sparkles,
   Send, Check, ArrowUpRight, CalendarDays, CircleCheck, Play, Pause, Square, Mic, Volume2
 } from 'lucide-react';
 import './style.css';
@@ -11,11 +11,12 @@ const navigation = [
   ['My Tasks', ListTodo],
   ['Focus Studio', Timer],
   ['Insights', ChartNoAxesCombined],
+  ['AI Memory', Brain],
 ];
 
 const pageHashes = {
   'Command Center': '#command', 'My Tasks': '#tasks', 'Focus Studio': '#focus',
-  'Insights': '#progress',
+  'Insights': '#progress', 'AI Memory': '#memory',
 };
 function pageFromHash() {
   return Object.keys(pageHashes).find(page => pageHashes[page] === window.location.hash) || 'Command Center';
@@ -539,16 +540,143 @@ function App() {
                     </div>) : <div className="empty">No focus sessions started today in IST.</div>}
                 </div>
               </>}
-          </> : <>
-            <p className="sub">This workspace feature is in development.</p>
-            <div className="focuscard coming"><div className="staticon"><Sparkles size={18}/></div>
-              <h2>Coming soon</h2><p>{page} will be available in a future release.</p>
-            </div>
-          </>}
+          </> : page === 'AI Memory' ? <MemorySettings/> : null}
         </>}
       </section>
     </main>
   </div>;
+}
+
+const emptyPreferences = {preferred_language: '', focus_minutes: '', daily_available_minutes: ''};
+
+function MemorySettings() {
+  const [saved, setSaved] = useState(null);
+  const [draft, setDraft] = useState(emptyPreferences);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+
+  function applyValues(values) {
+    const next = {
+      preferred_language: values.preferred_language ?? '',
+      focus_minutes: values.focus_minutes ?? '',
+      daily_available_minutes: values.daily_available_minutes ?? '',
+    };
+    setSaved(next);
+    setDraft(next);
+  }
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    api('/memory?user_id=' + encodeURIComponent(userId))
+      .then(values => {if (active) applyValues(values);})
+      .catch(err => {if (active) setError(err.message);})
+      .finally(() => {if (active) setLoading(false);});
+    return () => {active = false;};
+  }, [reload]);
+
+  const hasSaved = saved && Object.values(saved).some(value => value !== '');
+  const dirty = saved && Object.keys(draft).some(key => String(draft[key]) !== String(saved[key]));
+  function change(key, value) {
+    setDraft(previous => ({...previous, [key]: value}));
+    setNotice('');
+    setError('');
+    setConfirmDelete(false);
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    if (busy || !dirty) return;
+    const number = value => value === '' ? null : Number(value);
+    const values = {
+      preferred_language: draft.preferred_language || null,
+      focus_minutes: number(draft.focus_minutes),
+      daily_available_minutes: number(draft.daily_available_minutes),
+    };
+    if (Object.values(values).every(value => value === null)) {
+      setError('Use Delete memory to remove all saved preferences.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api('/memory', {method: 'PUT', body: {...values, confirmed: true}});
+      applyValues(result);
+      setNotice('Preferences saved.');
+      setConfirmDelete(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api('/memory?user_id=' + encodeURIComponent(userId), {method: 'DELETE'});
+      applyValues(emptyPreferences);
+      setConfirmDelete(false);
+      setNotice('Saved preferences deleted.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <p className="sub">Choose which preferences ACTION OS may use when planning.</p>
+    <div className="focuscard memorycard">
+      <div className="cardhead"><h2>Planning preferences</h2><div className="staticon"><Brain size={18}/></div></div>
+      {loading ? <p className="empty">Loading preferences…</p> :
+        !saved ? <button className="secondary" onClick={() => setReload(value => value + 1)}>Retry</button> : <>
+        {!hasSaved && <p className="focusstate">No preferences saved yet. Set any fields you want to remember.</p>}
+        <form className="memoryform" onSubmit={save}>
+          <label>Preferred language
+            <select value={draft.preferred_language} onChange={event => change('preferred_language', event.target.value)}>
+              <option value="">No preference</option>
+              <option value="en-IN">English</option>
+              <option value="te-IN">Telugu</option>
+            </select>
+          </label>
+          <label>Focus duration (minutes)
+            <input type="number" min="1" max="180" step="1" value={draft.focus_minutes}
+              placeholder="No preference" onChange={event => change('focus_minutes', event.target.value)}/>
+          </label>
+          <label>Daily availability (minutes)
+            <input type="number" min="1" max="1440" step="1" value={draft.daily_available_minutes}
+              placeholder="No preference" onChange={event => change('daily_available_minutes', event.target.value)}/>
+          </label>
+          <p className="memoryhint">These defaults apply to new plans. A time budget or language you specify in chat takes priority.</p>
+          <div className="focusactions">
+            <button className="primary" disabled={busy || !dirty}><Check size={16}/> Confirm and save</button>
+            <button type="button" className="secondary" disabled={busy || !dirty}
+              onClick={() => {setDraft(saved); setError(''); setNotice(''); setConfirmDelete(false);}}>Discard edits</button>
+            {hasSaved && <button type="button" className="secondary" disabled={busy}
+              onClick={() => setConfirmDelete(true)}>Delete memory</button>}
+          </div>
+        </form>
+        {confirmDelete && <div className="checkin">
+          <p>Delete all saved preferences for this workspace?</p>
+          <div className="focusactions">
+            <button className="primary" disabled={busy} onClick={remove}>Confirm deletion</button>
+            <button className="secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>Cancel</button>
+          </div>
+        </div>}
+      </>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {notice && <p className="memoryhint" role="status">{notice}</p>}
+    </div>
+  </>;
 }
 
 function Stat({icon: Icon, value, label}) {

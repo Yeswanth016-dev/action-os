@@ -23,7 +23,8 @@ plan, focus on one task and record what happened afterward.
   partly done or reschedule after ending a session.
 - **Progress** shows completed, open and awaiting-confirmation tasks, total
   focus minutes and sessions started today in IST. It uses saved workspace data.
-- **SQLite** stores proposals, approved tasks and focus sessions across restarts.
+- **AI Memory** lets you view, confirm, edit and delete preferred language, focus duration and daily availability. Confirmed preferences are used in new plans.
+- **SQLite** stores proposals, approved tasks, focus sessions and confirmed preferences across restarts.
   The API contract is in [docs/api-contract.md](docs/api-contract.md).
 
 ## How Sarvam is used
@@ -97,8 +98,11 @@ the frontend, run `npm run build` from `frontend`.
   local storage and sends it with requests. IDs are not proof of identity.
 - Focus expiry is recorded when the API next checks the session. There are no
   background notifications.
-- Memory remains a placeholder. Conversation history is not retained across
-  page reloads.
+- Conversation history is not retained across page reloads. Memory stores only
+  the three explicitly confirmed preferences.
 - Voice recordings are limited to 28 seconds in the browser. Microphone access
   requires browser permission and localhost or a secure origin.
 - Deployment is not configured.
+
+The long-term product vision is preserved in [docs/ROADMAP.md](docs/ROADMAP.md).
+The supplied text ends during section 10.

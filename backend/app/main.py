@@ -76,6 +76,13 @@ def database():
                 elapsed_seconds REAL NOT NULL DEFAULT 0,
                 ended_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS os_preferences (
+                user_id TEXT PRIMARY KEY,
+                preferred_language TEXT,
+                focus_minutes INTEGER,
+                daily_available_minutes INTEGER,
+                updated_at TEXT NOT NULL
+            );
             CREATE UNIQUE INDEX IF NOT EXISTS one_open_focus_per_user
             ON os_focus_sessions(user_id)
             WHERE state IN ('active', 'paused', 'awaiting_confirmation');
@@ -157,7 +164,68 @@ def parse_plan(content: str | None, finish_reason: str | None) -> ModelPlan:
     return plan
 
 
-def generate_plan(message: str, response_language: str | None = None) -> ModelPlan:
+class PreferenceValues(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    preferred_language: Literal["en-IN", "te-IN"] | None = None
+    focus_minutes: int | None = Field(default=None, ge=1, le=180)
+    daily_available_minutes: int | None = Field(default=None, ge=1, le=1440)
+
+
+class PreferenceSave(UserRequest, PreferenceValues):
+    confirmed: Literal[True]
+
+
+def get_preferences(user_id: str):
+    with database() as connection:
+        row = connection.execute(
+            "SELECT preferred_language, focus_minutes, daily_available_minutes, updated_at "
+            "FROM os_preferences WHERE user_id = ?", (user_id,),
+        ).fetchone()
+    return dict(row) if row else {
+        "preferred_language": None, "focus_minutes": None,
+        "daily_available_minutes": None, "updated_at": None,
+    }
+
+
+@app.get("/api/memory")
+def read_memory(user_id: str = Query(min_length=1, max_length=128)):
+    return get_preferences(user_id)
+
+
+@app.put("/api/memory")
+def save_memory(request: PreferenceSave):
+    if all(value is None for value in (
+        request.preferred_language, request.focus_minutes, request.daily_available_minutes
+    )):
+        raise HTTPException(422, "Set at least one preference or delete saved memory")
+    with database() as connection:
+        connection.execute(
+            """INSERT INTO os_preferences
+            (user_id, preferred_language, focus_minutes, daily_available_minutes, updated_at)
+            VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET
+            preferred_language = excluded.preferred_language,
+            focus_minutes = excluded.focus_minutes,
+            daily_available_minutes = excluded.daily_available_minutes,
+            updated_at = excluded.updated_at""",
+            (request.user_id, request.preferred_language, request.focus_minutes,
+             request.daily_available_minutes, utc_now()),
+        )
+        row = connection.execute(
+            "SELECT preferred_language, focus_minutes, daily_available_minutes, updated_at "
+            "FROM os_preferences WHERE user_id = ?", (request.user_id,),
+        ).fetchone()
+        return dict(row)
+
+
+@app.delete("/api/memory")
+def delete_memory(user_id: str = Query(min_length=1, max_length=128)):
+    with database() as connection:
+        connection.execute("DELETE FROM os_preferences WHERE user_id = ?", (user_id,))
+    return {"deleted": True}
+
+
+def generate_plan(message: str, response_language: str | None = None,
+                  preferences: dict | None = None) -> ModelPlan:
     key = os.getenv("SARVAM_API_KEY")
     if not key:
         raise HTTPException(503, "Planning service unavailable")
@@ -182,8 +250,12 @@ def generate_plan(message: str, response_language: str | None = None) -> ModelPl
                    if response_language == "en-IN" else
                    "Write the reply and task titles in Telugu using Telugu script. "
                    if response_language == "te-IN" else "")
-                +
-                "Schema: " + json.dumps(schema, ensure_ascii=False)
+                + ("Saved user preferences: " + json.dumps(preferences) + ". "
+                   "Use focus_minutes as a preferred study block length. Use daily_available_minutes "
+                   "as the default time budget only when the user gives no time budget. "
+                   "Explicit instructions in the current message take precedence. "
+                   if preferences else "")
+                + "Schema: " + json.dumps(schema, ensure_ascii=False)
             ),
         },
         {"role": "user", "content": message},
@@ -205,6 +277,12 @@ def generate_plan(message: str, response_language: str | None = None) -> ModelPl
         try:
             choice = result.choices[0]
             plan = parse_plan(choice.message.content, choice.finish_reason)
+            if preferences and preferences.get("daily_available_minutes") and plan.available_minutes is None and plan.tasks:
+                limit = preferences["daily_available_minutes"]
+                total = sum(task.minutes for task in plan.tasks)
+                if total > limit:
+                    raise TimeLimitExceeded(total, limit)
+                plan.available_minutes = limit
             has_telugu = bool(re.search(r"[\u0c00-\u0c7f]", plan.reply))
             if response_language == "te-IN" and not has_telugu:
                 raise ValueError("Expected a Telugu script reply")
@@ -248,8 +326,15 @@ def health():
 
 @app.post("/api/chat")
 def chat(request: ChatRequest):
-    proposal = (generate_plan(request.message, request.response_language)
-                if request.response_language else generate_plan(request.message))
+    saved = get_preferences(request.user_id)
+    preferences = {key: value for key, value in saved.items() if key != "updated_at" and value is not None}
+    language = request.response_language or preferences.get("preferred_language")
+    if preferences:
+        proposal = generate_plan(request.message, language, preferences=preferences)
+    elif language:
+        proposal = generate_plan(request.message, language)
+    else:
+        proposal = generate_plan(request.message)
     if not proposal.tasks:
         return {"reply": proposal.reply, "plan_id": None, "plan": None}
     tasks = [task.model_dump() for task in proposal.tasks]

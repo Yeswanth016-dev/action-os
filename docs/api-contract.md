@@ -235,3 +235,37 @@ Speech service failures return 503. Text entry and reading remain available.
 See Sarvam's [Saaras guide](https://docs.sarvam.ai/api/api-guides-tutorials/models/saaras)
 and [Bulbul guide](https://docs.sarvam.ai/api/api-guides-tutorials/models/bulbul)
 for provider limits and formats.
+
+## AI Memory
+
+### GET /api/memory?user_id=student-1
+
+Returns the saved preferences for this local user. Unset values and
+`updated_at` are null when no preferences have been saved.
+
+```json
+{"preferred_language":"en-IN","focus_minutes":25,"daily_available_minutes":90,"updated_at":"2026-12-25T10:00:00Z"}
+```
+
+### PUT /api/memory
+
+Replace the user's preferences after explicit confirmation. At least one
+preference must be set. Omitted or null fields clear that preference.
+
+```json
+{"user_id":"student-1","confirmed":true,"preferred_language":"en-IN","focus_minutes":25,"daily_available_minutes":90}
+```
+
+The response has the same shape as GET. Language is `en-IN` or `te-IN`,
+focus duration is 1–180 minutes and daily availability is 1–1440 minutes.
+Unconfirmed or invalid requests return 422.
+
+### DELETE /api/memory?user_id=student-1
+
+Deletes that user's preferences and returns `{"deleted":true}`. Repeating
+the request is safe. The UI asks for confirmation before deletion.
+
+New chat plans receive the saved preferences. Explicit language and time
+budgets in the request take precedence. When the model returns no time budget,
+the saved daily availability is used as the limit for a proposed plan.
+No preferences are inferred or saved from chat automatically.

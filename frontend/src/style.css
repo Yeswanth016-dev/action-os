@@ -158,3 +158,13 @@ textarea::placeholder { color: #929ab8; }
   .stat { display: block; }
   .stat strong, .stat small { display: block; margin-top: 5px; }
 }
+.memorycard { max-width: 660px; }
+.memoryform { display: grid; gap: 16px; margin-top: 18px; }
+.memoryform label { display: grid; gap: 7px; font-size: 14px; font-weight: 600; }
+.memoryform input, .memoryform select { width: 100%; min-width: 0; color: var(--text); background: #101426; border: 1px solid #383e5b; border-radius: 9px; padding: 10px 12px; }
+.memoryhint { color: var(--muted); font-size: 13px; margin: 0; }
+.memorycard .focusactions .secondary { margin: 0; }
+@media (max-width: 760px) {
+  nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  nav button { overflow-wrap: anywhere; }
+}
