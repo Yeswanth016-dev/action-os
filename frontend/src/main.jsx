@@ -1,22 +1,21 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {
-  LayoutDashboard, ListTodo, Timer, ChartNoAxesCombined, Brain, Sparkles,
-  Send, Check, ArrowUpRight, Zap, CalendarDays, CircleCheck, Play, Pause, Square, Mic, Volume2
+  LayoutDashboard, ListTodo, Timer, ChartNoAxesCombined, Sparkles,
+  Send, Check, ArrowUpRight, CalendarDays, CircleCheck, Play, Pause, Square, Mic, Volume2
 } from 'lucide-react';
 import './style.css';
 
 const navigation = [
   ['Command Center', LayoutDashboard],
   ['My Tasks', ListTodo],
-  ['Focus Mode', Timer],
-  ['Progress', ChartNoAxesCombined],
-  ['Memory', Brain],
+  ['Focus Studio', Timer],
+  ['Insights', ChartNoAxesCombined],
 ];
 
 const pageHashes = {
-  'Command Center': '#command', 'My Tasks': '#tasks', 'Focus Mode': '#focus',
-  'Progress': '#progress', 'Memory': '#memory',
+  'Command Center': '#command', 'My Tasks': '#tasks', 'Focus Studio': '#focus',
+  'Insights': '#progress',
 };
 function pageFromHash() {
   return Object.keys(pageHashes).find(page => pageHashes[page] === window.location.hash) || 'Command Center';
@@ -207,7 +206,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (page !== 'Progress') return;
+    if (page !== 'Insights') return;
     let active = true;
     setProgressLoading(true);
     setProgressError('');
@@ -287,7 +286,7 @@ function App() {
       const path = action === 'start' ? '/focus/start' : '/focus/' + focusId + '/' + action;
       const result = await api(path, {method: 'POST', body: action === 'start' ? {task_id: taskId} : {}});
       acceptFocus(result.session);
-      setPage('Focus Mode');
+      setPage('Focus Studio');
       await refreshTasks();
     } catch (err) {
       setError(err.message);
@@ -368,11 +367,12 @@ function App() {
   }
 
   const completed = tasks.filter(task => task.status === 'completed').length;
+  const open = tasks.filter(task => ['pending', 'in_progress', 'partly_done'].includes(task.status)).length;
 
   return <div className="shell">
     <aside>
       <div className="brand">
-        <div className="mark"><Zap fill="currentColor" size={23}/></div>
+        <div className="mark" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="brandGradient" x1="0" y1="1" x2="1" y2="0"><stop stopColor="#8150ff"/><stop offset=".54" stopColor="#b778ff"/><stop offset="1" stopColor="#ffc47c"/></linearGradient></defs><path fill="url(#brandGradient)" d="M19 5h9l18 37H34L23 17 13 42H2z"/><path fill="#ab72ff" d="M20 31h10l-5 8H16z"/></svg></div>
         <div>ACTION <strong>OS</strong><small>EXECUTION WORKSPACE</small></div>
       </div>
       <div className="navlabel">WORKSPACE</div>
@@ -382,7 +382,7 @@ function App() {
           <Icon size={19}/>{name}
         </button>)}
       </nav>
-      <div className="sidefoot"><div className="avatar">A</div><div>Personal workspace<small>Local account</small></div></div>
+      <div className="sidefoot"><div className="avatar">A</div><div>Personal workspace<small>Local workspace</small></div></div>
     </aside>
     <main>
       <header>
@@ -454,11 +454,12 @@ function App() {
             </form>
           </div>
           <div className="sectiontitle"><div><div className="eyebrow">WORK OVERVIEW</div><h2>Your workspace</h2></div></div>
-          <div className="stats">
-            <Stat icon={ListTodo} value={tasks.length - completed} label="Open tasks"/>
+          {loading ? <div className="empty panel-empty">Loading workspace…</div> : tasks.length === 0 ?
+            <div className="empty panel-empty">No saved tasks yet. Approve a plan to get started.</div> : <div className="stats">
+            <Stat icon={ListTodo} value={open} label="Open tasks"/>
             <Stat icon={CircleCheck} value={completed} label="Completed"/>
             <Stat icon={ChartNoAxesCombined} value={tasks.length} label="Saved tasks"/>
-          </div>
+          </div>}
         </> : <>
           <div className="eyebrow"><span className="dot"/> WORKSPACE</div>
           <h1>{page}</h1>
@@ -475,14 +476,14 @@ function App() {
                     onClick={() => focusAction('start', task.id)}><Play size={15}/> Start</button>
                 </div>) : <div className="empty">No saved tasks yet. Create and approve a plan in Command Center.</div>}
             </div>
-            {focus && <button className="secondary backbutton" onClick={() => setPage('Focus Mode')}>View focus session</button>}
+            {focus && <button className="secondary backbutton" onClick={() => setPage('Focus Studio')}>View focus session</button>}
             <button className="primary backbutton" onClick={() => setPage('Command Center')}><Sparkles size={16}/> Open Command Center</button>
-          </> : page === 'Focus Mode' ? <>
+          </> : page === 'Focus Studio' ? <>
             <p className="sub">Focus on one task and check in when your session ends.</p>
             <div className="focuscard">
               <div className="eyebrow">FOCUS SESSION</div>
               {focus ? <>
-                <div className="timer" aria-label="Time remaining">{timerText}</div>
+                <div className="timerdial" style={{'--progress': (focus.session.planned_minutes ? Math.min(100, remaining / (focus.session.planned_minutes * 60) * 100) : 100) + '%'}}><div className="timer" aria-label="Time remaining">{timerText}</div></div>
                 <h2>{focus.session.task_title}</h2>
                 <p className="focusstate">{focusState.replaceAll('_', ' ')}</p>
                 {focusState === 'active' && <button className="primary" disabled={focusBusy} onClick={() => focusAction('pause')}><Pause size={16}/> Pause</button>}
@@ -501,12 +502,12 @@ function App() {
                   </form>}
                 </div>}
               </> : <>
-                <div className="timer">00:00</div>
+                <div className="staticon focus-empty-icon"><Timer size={24}/></div>
                 <p className="focusstate">Choose a saved task to start a focus session.</p>
                 <button className="primary" onClick={() => setPage('My Tasks')}><ListTodo size={16}/> Open My Tasks</button>
               </>}
             </div>
-          </> : page === 'Progress' ? <>
+          </> : page === 'Insights' ? <>
             <p className="sub">Your task and focus activity from saved workspace data.</p>
             {progressLoading ? <div className="focuscard">Loading progress…</div> :
               progressError ? <div className="focuscard" role="alert">
