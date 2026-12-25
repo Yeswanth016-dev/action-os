@@ -23,6 +23,8 @@ plan, focus on one task and record what happened afterward.
   partly done or reschedule after ending a session.
 - **Progress** shows completed, open and awaiting-confirmation tasks, total
   focus minutes and sessions started today in IST. It uses saved workspace data.
+- **Calendar** displays scheduled tasks and events in IST, with event editing and task scheduling.
+- **Habits** supports daily check-ins, editing, deletion and streaks calculated from recorded days.
 - **AI Memory** lets you view, confirm, edit and delete preferred language, focus duration and daily availability. Confirmed preferences are used in new plans.
 - **SQLite** stores proposals, approved tasks, focus sessions and confirmed preferences across restarts.
   The API contract is in [docs/api-contract.md](docs/api-contract.md).

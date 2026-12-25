@@ -76,6 +76,27 @@ def database():
                 elapsed_seconds REAL NOT NULL DEFAULT 0,
                 ended_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS os_calendar_events (
+                id INTEGER PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                starts_at TEXT NOT NULL,
+                ends_at TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS calendar_events_by_user
+            ON os_calendar_events(user_id, starts_at);
+            CREATE TABLE IF NOT EXISTS os_habits (
+                id INTEGER PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS os_habit_checkins (
+                habit_id INTEGER NOT NULL REFERENCES os_habits(id) ON DELETE CASCADE,
+                day TEXT NOT NULL,
+                PRIMARY KEY (habit_id, day)
+            );
             CREATE TABLE IF NOT EXISTS os_preferences (
                 user_id TEXT PRIMARY KEY,
                 preferred_language TEXT,
@@ -640,3 +661,7 @@ def progress(user_id: str = Query(min_length=1, max_length=128)):
 from .voice import router as voice_router
 
 app.include_router(voice_router)
+
+from .calendar_habits import router as calendar_habits_router
+
+app.include_router(calendar_habits_router)

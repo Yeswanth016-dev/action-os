@@ -278,3 +278,86 @@ textarea::placeholder { color: #929ab8; }
 .progressstats .stat:nth-child(2) .staticon { color: #79d9db; background: #1c3944; border-color: #315563; }
 .progressstats .stat:nth-child(3) .staticon { color: #f5b184; background: #41303d; border-color: #67404b; }
 .progressstats .stat:nth-child(4) .staticon { color: #a5b5ff; background: #283052; border-color: #414b77; }
+
+/* Calendar and habits */
+.calendarlayout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(260px, .85fr); align-items: start; gap: 16px; }
+.calendarpanel { min-width: 0; border: 1px solid #34334f; border-radius: 17px; background: linear-gradient(145deg, #1b1e36, #13172a); padding: 18px; box-shadow: 0 7px 22px #0002; }
+.calendarbar, .calendarcontrols, .moduleheading, .habithead { display: flex; align-items: center; gap: 9px; }
+.calendarbar, .moduleheading { justify-content: space-between; }
+.calendarbar { flex-wrap: wrap; margin-bottom: 15px; }
+.calendarbar h2, .daypanel h2, .habithead h2 { font-size: 21px; }
+.iconbutton { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border: 1px solid #383b57; border-radius: 9px; color: #d5c5ff; background: #23243c; }
+.iconbutton:hover { background: #38305b; }
+.calendarweek, .monthgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.calendarweek { text-align: center; color: var(--muted); font-size: 11px; font-weight: 700; margin-bottom: 7px; }
+.daycell { position: relative; min-height: clamp(37px, 4.4vw, 65px); border: 1px solid #30334d; border-radius: 9px; color: var(--text); background: #20233b; font-weight: 600; }
+.daycell:hover { border-color: #8969d5; }
+.daycell.outside { color: #737b98; background: #171a2e; }
+.daycell.todaycell { border-color: #9a75ed; }
+.daycell.selectedday { background: linear-gradient(135deg, #6843bc, #473477); border-color: #b18aff; color: #fff; }
+.daycell i { display: block; width: 5px; height: 5px; margin: 3px auto 0; border-radius: 50%; background: #70d9df; }
+.daypanel > h2 { margin: 7px 0 14px; }
+.calendarcontrols { flex-wrap: wrap; }
+.calempty { text-align: center; }
+.calendarart { width: min(100%, 210px); display: block; margin: 10px auto 0; }
+.calempty p { font-size: 14px; }
+.scheduleitem { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; border-top: 1px solid var(--line); padding: 12px 0; margin-top: 8px; }
+.scheduleitem .grow, .habithead .grow { min-width: 0; overflow-wrap: anywhere; }
+.scheduleitem small, .habithead small { display: block; color: var(--muted); margin-top: 4px; }
+.inlineconfirm { flex-basis: 100%; padding: 9px 0; color: #ffd4c7; font-size: 13px; }
+.inlineconfirm button { margin: 5px 0 0 5px; }
+.moduleform { display: grid; gap: 11px; margin-top: 15px; }
+.moduleform h3 { margin: 0; }
+.moduleform label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+.moduleform input, .moduleform select { width: 100%; min-width: 0; padding: 9px; border: 1px solid #383e5b; border-radius: 8px; color: var(--text); background: #101426; }
+.moduleheading { margin-bottom: 15px; }
+.moduleheading .sub { margin-bottom: 0; }
+.habitsempty { margin-top: 15px; }
+.habitsempty h2 { margin-top: 10px; }
+.habitsempty p { color: var(--muted); }
+.habitlist { display: grid; gap: 13px; }
+.habithead { align-items: flex-start; }
+.habithead h2 { font-size: 19px; }
+.habitweek { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; max-width: 500px; margin: 17px 0; }
+.habitweek > div { display: grid; justify-items: center; gap: 5px; }
+.habitweek small { color: var(--muted); font-size: 11px; }
+.habitweek span { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #414461; border-radius: 50%; color: #929ab8; background: #171a2c; font-size: 12px; }
+.habitweek .daychecked { color: #c0fff1; background: #18574f; border-color: #329e8c; }
+@media (max-width: 1050px) {
+  .calendarlayout { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  aside nav { display: flex; overflow-x: auto; gap: 5px; padding-bottom: 3px; scrollbar-width: thin; }
+  aside nav button { min-width: 83px; flex: 0 0 auto; font-size: 11px; }
+  .calendarpanel { padding: 12px; }
+  .moduleheading { flex-wrap: wrap; }
+  .monthgrid, .calendarweek { gap: 3px; }
+  .daycell { min-height: 38px; }
+}
+.calendarviews { display: inline-flex; gap: 3px; padding: 3px; margin-bottom: 13px; background: #111529; border: 1px solid #34334f; border-radius: 10px; }
+.calendarviews button { padding: 6px 12px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; }
+.calendarviews button.active { background: linear-gradient(120deg, #6541b6, #8545c5); color: white; }
+.view-week .daycell, .view-day .daycell { min-height: 85px; }
+.view-day { grid-template-columns: 1fr; }
+.calartpanel { margin-top: 14px; border-radius: 13px; background: radial-gradient(ellipse at center, #39294d, #181a30 75%); }
+.calartpanel .calendarart { margin: 0 auto; }
+.habitmeter { max-width: 500px; margin-top: 15px; }
+.habitmeter > div:first-child { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+.habitmeter b { color: #c6b4ff; }
+.habittrack { height: 7px; margin-top: 6px; background: #292b47; border-radius: 8px; overflow: hidden; }
+.habittrack i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #7855ed, #66d8db); }
+@media (max-width: 1050px) {
+  .calartpanel { display: none; }
+}
+.view-week .daycell { min-height: 115px; display: flex; flex-direction: column; align-items: center; gap: 4px; overflow: hidden; }
+.weekitem { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 500; }
+.habittracker { margin-top: 15px; }
+.habittracker > .habithead { align-items: center; }
+.habittracker > .habithead h2 { font-size: 22px; }
+.habitcaption { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+.trackerweek { max-width: 520px; margin: 9px 0 19px; }
+.habitlist { gap: 9px; }
+.habitcard { background: #20233b; border: 1px solid #343752; border-radius: 12px; padding: 14px; }
+.habitcard .habithead { align-items: center; }
+.habitcard .habitmeter { margin: 10px 0; }
+.habitcard .primary, .habitcard .secondary { font-size: 13px; padding: 7px 11px; }

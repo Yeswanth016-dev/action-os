@@ -2,23 +2,26 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {
   LayoutDashboard, ListTodo, Timer, ChartNoAxesCombined, Brain, Sparkles,
-  Send, Check, ArrowUpRight, ArrowRight, Home, LayoutGrid, CalendarDays, CircleCheck, Play, Pause, Square, Mic, Volume2
+  Send, Check, ArrowUpRight, ArrowRight, Flame, LayoutGrid, CalendarDays, CircleCheck, Play, Pause, Square, Mic, Volume2
 } from 'lucide-react';
 import './style.css';
 import {BrandMark, Illustration, Landscape} from './Illustrations.jsx';
+import {CalendarPage, HabitsPage} from './CalendarHabits.jsx';
 
 const navigation = [
   ['Dashboard', LayoutGrid],
   ['Command Center', LayoutDashboard],
   ['My Tasks', ListTodo],
   ['Focus Studio', Timer],
+  ['Calendar', CalendarDays],
+  ['Habits', Flame],
   ['Insights', ChartNoAxesCombined],
   ['AI Memory', Brain],
 ];
 
 const pageHashes = {
   'Landing': '#home', 'Dashboard': '#dashboard', 'Command Center': '#command', 'My Tasks': '#tasks', 'Focus Studio': '#focus',
-  'Insights': '#progress', 'AI Memory': '#memory',
+  'Calendar': '#calendar', 'Habits': '#habits', 'Insights': '#progress', 'AI Memory': '#memory',
 };
 function pageFromHash() {
   return Object.keys(pageHashes).find(page => pageHashes[page] === window.location.hash) || 'Landing';
@@ -401,6 +404,8 @@ function App() {
         {page === 'Dashboard' ? <Dashboard tasks={tasks} focus={focus} progress={progress}
           loading={loading || progressLoading} error={progressError}
           onStart={id => focusAction('start', id)} onRetry={() => setProgressRefresh(value => value + 1)} onNavigate={setPage}/> :
+        page === 'Calendar' ? <CalendarPage api={api} userId={userId} tasks={tasks} refreshTasks={refreshTasks}/> :
+        page === 'Habits' ? <HabitsPage api={api} userId={userId}/> :
         page === 'Command Center' ? <>
           <div className="eyebrow"><span className="dot"/> YOUR AI WORKSPACE</div>
           <h1>Command Center</h1>

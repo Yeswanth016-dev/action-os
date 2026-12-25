@@ -81,3 +81,26 @@ export function Landscape() {
     <path d="M0 600q193-51 405-17t408-19q183-69 334-47t253-38v171H0z" fill="#15162f"/>
   </svg>;
 }
+
+export function CalendarArt() {
+  const id = React.useId().replace(/:/g, '');
+  return <svg className="calendarart" viewBox="0 0 230 150" aria-hidden="true">
+    <defs>
+      <linearGradient id={id+'cal'} x2=".8" y2="1"><stop stopColor="#c1a2ff"/><stop offset=".5" stopColor="#7953df"/><stop offset="1" stopColor="#42327f"/></linearGradient>
+      <linearGradient id={id+'clock'} x2="1" y2="1"><stop stopColor="#a9ebff"/><stop offset="1" stopColor="#6254c4"/></linearGradient>
+      <radialGradient id={id+'halo'}><stop stopColor="#8e5bf4" stopOpacity=".36"/><stop offset="1" stopColor="#8e5bf4" stopOpacity="0"/></radialGradient>
+    </defs>
+    <ellipse cx="114" cy="78" rx="105" ry="65" fill={'url(#'+id+'halo)'}/>
+    <g transform="translate(36 27) rotate(-8 65 43)">
+      <rect x="4" y="6" width="126" height="88" rx="13" fill="#31235c"/>
+      <rect width="126" height="88" rx="13" fill={'url(#'+id+'cal)'}/>
+      <rect x="7" y="25" width="112" height="56" rx="7" fill="#31295f"/>
+      {[0,1,2].map(row => [0,1,2,3,4].map(col => <rect key={row+'-'+col} x={15+col*20} y={33+row*16} width="12" height="9" rx="3" fill={row===1 && col===2 ? '#f6ab80' : '#a890ef'}/>))}
+      <path d="M25 0v13M99 0v13" stroke="#e1ccff" strokeWidth="7" strokeLinecap="round"/>
+    </g>
+    <circle cx="163" cy="103" r="29" fill="#38245f"/>
+    <circle cx="160" cy="99" r="28" fill={'url(#'+id+'clock)'}/>
+    <circle cx="160" cy="99" r="22" fill="#23264b"/>
+    <path d="M160 84v15l11 7" fill="none" stroke="#e3d9ff" strokeWidth="3.5" strokeLinecap="round"/>
+  </svg>;
+}

@@ -269,3 +269,31 @@ New chat plans receive the saved preferences. Explicit language and time
 budgets in the request take precedence. When the model returns no time budget,
 the saved daily availability is used as the limit for a proposed plan.
 No preferences are inferred or saved from chat automatically.
+
+## Calendar and habits
+
+Calendar dates and daily habit check-ins use Asia/Kolkata. Event and task
+timestamps are stored in UTC. Calendar ranges use an inclusive start and
+exclusive end, up to 93 days.
+
+- `GET /api/calendar?user_id=student-1&start=2026-12-01&end=2027-01-01`
+  returns `{"start":"2026-12-01","end":"2027-01-01","events":[],"tasks":[]}`.
+  Events overlapping the range and tasks scheduled within it are included.
+- `POST /api/calendar/events` and `PUT /api/calendar/events/{id}` accept
+  `{"user_id":"student-1","title":"Meeting","starts_at":"2026-12-25T09:00:00+05:30","ends_at":"2026-12-25T10:00:00+05:30"}`
+  and return the saved event. End must follow start.
+- `DELETE /api/calendar/events/{id}?user_id=student-1` returns `{"deleted":true}`.
+- `PATCH /api/calendar/tasks/{id}` accepts
+  `{"user_id":"student-1","scheduled_at":"2026-12-25T09:00:00+05:30"}`.
+  Set `scheduled_at` to null to unschedule. The response is the saved task.
+- `GET /api/habits?user_id=student-1` returns
+  `{"today":"2026-12-25","habits":[]}` for an empty workspace.
+- `POST /api/habits` and `PUT /api/habits/{id}` accept
+  `{"user_id":"student-1","title":"Read"}` and return the habit with
+  `id`, `user_id`, `title`, `created_at`, `checked_today`, `streak` and
+  `checkin_dates`.
+- `PUT /api/habits/{id}/check-in` accepts
+  `{"user_id":"student-1","checked":true}` or false to undo today.
+  A streak counts consecutive days ending today or yesterday.
+- `DELETE /api/habits/{id}?user_id=student-1` deletes the habit and its
+  check-ins and returns `{"deleted":true}`.
