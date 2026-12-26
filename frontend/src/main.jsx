@@ -82,6 +82,7 @@ function App() {
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState([]);
   const [chatHistory, setChatHistory] = useState([]);
+  const [failedChat, setFailedChat] = useState(null);
   const [proposal, setProposal] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -353,17 +354,18 @@ function App() {
     (focusState === 'active' ? Math.floor((tick - focus.receivedAt) / 1000) : 0)) : 0;
   const timerText = String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
 
-  async function send(event) {
+  async function send(event, retry = null) {
     event?.preventDefault();
-    if (!input.trim() || busy || voiceState !== 'idle') return;
-    const message = input.trim();
-    const language = draftLanguage || (voiceLanguage !== 'unknown' ? voiceLanguage : null);
+    const message = (retry?.message ?? input).trim();
+    if (!message || busy || voiceState !== 'idle') return;
+    const language = retry ? retry.language : draftLanguage || (voiceLanguage !== 'unknown' ? voiceLanguage : null);
+    setFailedChat(null);
     setInput('');
     setDraftLanguage(null);
     setTranscriptReady(false);
     setError('');
     setProposal(null);
-    setMessages(previous => [...previous, {role: 'user', text: message}]);
+    if (!retry) setMessages(previous => [...previous, {role: 'user', text: message}]);
     setBusy(true);
     try {
       const result = await api('/chat', {method: 'POST', body: {message, history: chatHistory, ...(language ? {response_language: language} : {})}});
@@ -373,7 +375,8 @@ function App() {
         {role: 'assistant', content: result.reply}].slice(-12));
       setProposal(result.plan_id && result.plan ? {...result.plan, id: result.plan_id} : null);
     } catch (err) {
-      setError(err.message);
+      setFailedChat({message, language});
+      setError(err instanceof TypeError ? 'Could not reach the planning service. Please try again.' : err.message);
     } finally {
       setBusy(false);
     }
@@ -423,7 +426,10 @@ function App() {
         <div className="date"><CalendarDays size={16}/>{new Date().toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'})}</div>
       </header>
       <section className="content">
-        {error && <div className="error" role="alert">{error}<button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
+        {error && <div className="error" role="alert">{error}
+          {page === 'Command Center' && failedChat && <button className="secondary" disabled={busy}
+            onClick={() => send(null, failedChat)}>Retry plan</button>}
+          <button aria-label="Dismiss error" onClick={() => {setError(''); setFailedChat(null);}}>×</button></div>}
         {page === 'Dashboard' ? <Dashboard tasks={tasks} focus={focus} progress={progress}
           loading={loading || progressLoading} error={progressError}
           onStart={id => focusAction('start', id)} onRetry={() => setProgressRefresh(value => value + 1)} onNavigate={setPage}/> :

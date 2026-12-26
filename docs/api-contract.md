@@ -56,6 +56,10 @@ Response
 
 The server stores the proposal and returns its ID in `plan_id` and `plan.id`.
 The tasks shown in the proposal are not saved task records yet.
+Daily plan requests produce a plan for today. The reply explains that recurring
+schedules are not yet supported. A stated daily budget is allocated across
+today's tasks and breaks.
+
 The model may ask for clarification instead of proposing tasks. In that case
 `plan_id` and `plan` are null and `reply` contains the question. Send the
 clarification in a new chat request with the previous turns in `history`.
@@ -194,8 +198,8 @@ Active elapsed time is included up to the planned duration.
 Invalid requests return 422 with a JSON detail object. Missing plans return
 404 with `{"detail":"Plan not found"}`. Missing Sarvam configuration or an
 unavailable provider returns 503 with `{"detail":"Planning service unavailable"}`.
-An invalid model response returns 502 with
-`{"detail":"Invalid planning response"}`.
+An invalid model response after one retry returns 502 with
+`{"detail":{"code":"plan_generation_failed","message":"We couldn't create your plan this time. Please try again."}}`.
 If the retry still exceeds the time budget, the API returns 502 with a detail
 object such as `{"message":"Plan exceeds available time","total_minutes":190,"available_minutes":180}`.
 

@@ -286,6 +286,20 @@ def short_time_budget(message: str) -> int | None:
     return minutes if minutes > 0 else None
 
 
+def daily_plan_requested(message: str) -> bool:
+    return bool(re.search(r"\b(?:daily|every day|each day|per day)\b", message, re.I))
+
+
+def daily_time_budget(message: str) -> int | None:
+    if not daily_plan_requested(message):
+        return None
+    match = re.search(r"\b(\d{1,3})\s*(hours?|hrs?|minutes?|mins?)\b", message, re.I)
+    if not match:
+        return None
+    minutes = int(match.group(1)) * (60 if match.group(2).lower().startswith(("hour", "hr")) else 1)
+    return minutes if 0 < minutes <= 1440 else None
+
+
 def generate_plan(message: str, response_language: str | None = None,
                   preferences: dict | None = None, history: list[ChatTurn] | None = None) -> ModelPlan:
     key = os.getenv("SARVAM_API_KEY")
@@ -309,17 +323,21 @@ def generate_plan(message: str, response_language: str | None = None,
                 "Use the conversation history to understand follow-up answers. If the user "
                 "supplies a time budget after you asked for it, use the earlier goal and "
                 "produce the plan with that budget. Do not ask for information already provided. "
-                "Write Telugu replies and task titles in Telugu script, even when "
-                "the user writes romanized Telugu. "
                 + ("Write the reply and task titles in English using Latin script. "
                    if response_language == "en-IN" else
                    "Write the reply and task titles in Telugu using Telugu script. "
+                   "Use Telugu script for Telugu words even for romanized input. "
                    if response_language == "te-IN" else "")
                 + ("Saved user preferences: " + json.dumps(preferences) + ". "
                    "Use focus_minutes as a preferred study block length. Use daily_available_minutes "
                    "as the default time budget only when the user gives no time budget. "
                    "Explicit instructions in the current message take precedence. "
                    if preferences else "")
+                + ("The user requested a daily plan. Recurring scheduling is unavailable. "
+                   "Create a plan for today only. When a daily time budget is given, "
+                   "allocate exactly that many minutes across tasks and breaks. "
+                   "The app will explain the scheduling limit. "
+                   if daily_plan_requested(message) else "")
                 + "Schema: " + json.dumps(schema, ensure_ascii=False)
             ),
         },
@@ -343,7 +361,7 @@ def generate_plan(message: str, response_language: str | None = None,
         try:
             choice = result.choices[0]
             plan = parse_plan(choice.message.content, choice.finish_reason)
-            explicit_budget = short_time_budget(message)
+            explicit_budget = daily_time_budget(message) or short_time_budget(message)
             if explicit_budget is not None:
                 total = sum(task.minutes for task in plan.tasks)
                 if total > explicit_budget:
@@ -360,6 +378,13 @@ def generate_plan(message: str, response_language: str | None = None,
                 raise ValueError("Expected a Telugu script reply")
             if response_language == "en-IN" and has_telugu:
                 raise ValueError("Expected an English reply")
+            if daily_plan_requested(message):
+                if explicit_budget and sum(task.minutes for task in plan.tasks) != explicit_budget:
+                    raise ValueError(f"Expected exactly {explicit_budget} minutes for today's plan")
+                notice = ("ఈ ప్రణాళిక ఈరోజు కోసం మాత్రమే. రోజువారీ పునరావృత షెడ్యూల్ ప్రస్తుతం అందుబాటులో లేదు."
+                          if response_language == "te-IN" else
+                          "This plan is for today. Repeating daily schedules are not supported yet.")
+                plan.reply = plan.reply[:3900].rstrip() + "\n\n" + notice
             return plan
         except TimeLimitExceeded as exc:
             if attempt == 1:
@@ -376,17 +401,24 @@ def generate_plan(message: str, response_language: str | None = None,
                     "within that limit using the same schema."
                 ),
             }]
-        except (AttributeError, IndexError, TypeError, ValueError, ValidationError):
+        except (AttributeError, IndexError, TypeError, ValueError, ValidationError) as exc:
             if attempt == 0:
+                correction = ""
+                if isinstance(exc, ValueError) and str(exc).startswith(("Expected an English reply", "Expected a Telugu script reply", "Expected exactly ")):
+                    correction = f" {exc}."
                 messages = messages + [{
                     "role": "user",
                     "content": (
                         "The previous response was invalid. Return only a complete JSON object "
                         "matching the schema."
+                        + correction
                         + (f" Use {response_language} for the reply and task titles." if response_language else "")
                     ),
                 }]
-    raise HTTPException(502, "Invalid planning response")
+    raise HTTPException(502, {
+        "code": "plan_generation_failed",
+        "message": "We couldn't create your plan this time. Please try again.",
+    })
 
 
 @app.get("/api/health")
