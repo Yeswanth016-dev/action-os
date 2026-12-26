@@ -68,6 +68,14 @@ clarification in a new chat request with the previous turns in `history`.
 or null when no budget was given. The server checks the sum of all task
 minutes, including breaks, against this value before saving the proposal.
 The model gets one retry with the total and limit if the plan is too long.
+When an explicit budget leaves unused time, the server distributes the
+remaining minutes across learning activities while preserving break durations.
+Repeated break titles receive numbered labels. Other duplicate task titles
+remain invalid.
+
+A reply in the wrong language gets one retry. If that retry fails or also
+uses the wrong language, a valid plan is returned with a short reply in the
+requested language. Rejected attempts are logged with their validation reason.
 
 ## POST /api/plans/{plan_id}/approve
 

@@ -1,5 +1,6 @@
 """ACTION OS planning API."""
 import json
+import logging
 import math
 import os
 import re
@@ -17,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 app = FastAPI(title="ACTION OS", version="0.1.0")
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
+plan_log = logging.getLogger("uvicorn.error")
 
 
 def utc_datetime() -> datetime:
@@ -181,6 +183,12 @@ class ModelPlan(BaseModel):
     tasks: list[ProposedTask] = Field(max_length=30)
 
 
+class DuplicateTaskTitle(ValueError):
+    def __init__(self, title: str, first: int, repeated: int):
+        self.title = title
+        super().__init__(f"Duplicate task title {title!r} at positions {first} and {repeated}")
+
+
 class TimeLimitExceeded(ValueError):
     def __init__(self, total: int, limit: int):
         self.total = total
@@ -188,7 +196,7 @@ class TimeLimitExceeded(ValueError):
         super().__init__(f"Task total {total} exceeds available time {limit}")
 
 
-def parse_plan(content: str | None, finish_reason: str | None) -> ModelPlan:
+def parse_plan(content: str | None, finish_reason: str | None, label_repeated_breaks: bool = False) -> ModelPlan:
     if finish_reason == "length":
         raise ValueError("Model output exceeded the token budget")
     if not isinstance(content, str) or not content.strip():
@@ -200,9 +208,32 @@ def parse_plan(content: str | None, finish_reason: str | None) -> ModelPlan:
             raise ValueError("Incomplete or invalid JSON code fence")
         raw = fence.group(1)
     plan = ModelPlan.model_validate_json(raw)
-    titles = [task.title.strip().casefold() for task in plan.tasks]
-    if any(not title for title in titles) or len(set(titles)) != len(titles):
-        raise ValueError("Empty or duplicate task titles")
+    if label_repeated_breaks:
+        reserved = {task.title.strip().casefold() for task in plan.tasks}
+        seen = set()
+        for task in plan.tasks:
+            title = task.title.strip()
+            normalized = title.casefold()
+            if normalized in seen and re.search(r"\bbreak\b|విరామ", title, re.I):
+                number = 2
+                while True:
+                    suffix = f" ({number})"
+                    label = title[:200 - len(suffix)].rstrip() + suffix
+                    if label.casefold() not in reserved:
+                        break
+                    number += 1
+                task.title = label
+                reserved.add(label.casefold())
+                plan_log.info("Repeated break title labeled %r", label)
+            seen.add(task.title.strip().casefold())
+    titles = {}
+    for position, task in enumerate(plan.tasks, start=1):
+        title = task.title.strip().casefold()
+        if not title:
+            raise ValueError(f"Empty task title at position {position}")
+        if title in titles:
+            raise DuplicateTaskTitle(task.title.strip(), titles[title], position)
+        titles[title] = position
     total = sum(task.minutes for task in plan.tasks)
     if plan.available_minutes is not None and total > plan.available_minutes:
         raise TimeLimitExceeded(total, plan.available_minutes)
@@ -300,6 +331,80 @@ def daily_time_budget(message: str) -> int | None:
     return minutes if 0 < minutes <= 1440 else None
 
 
+def stated_time_budget(message: str) -> int | None:
+    explicit = daily_time_budget(message) or short_time_budget(message)
+    if explicit is not None:
+        return explicit
+    match = re.search(r"\b(\d{1,4})\s*(hours?|hrs?|minutes?|mins?)\b", message, re.I)
+    if not match:
+        return None
+    amount = int(match.group(1))
+    minutes = amount * (60 if match.group(2).lower().startswith(("hour", "hr")) else 1)
+    return minutes if minutes > 0 else None
+
+
+def log_plan_rejection(attempt: int, exc: Exception) -> None:
+    # Preserve validation messages and locations without logging model input.
+    reason = (json.dumps(exc.errors(include_input=False, include_url=False), default=str)
+              if isinstance(exc, ValidationError) else str(exc))
+    plan_log.warning("Plan attempt %d rejected: %s: %s", attempt, type(exc).__name__, reason)
+
+
+def finish_plan(plan: ModelPlan, message: str, language: str | None, fallback: bool = False) -> ModelPlan:
+    if fallback:
+        if language == "te-IN":
+            plan.reply = "మీ ప్రణాళిక సిద్ధంగా ఉంది." if plan.tasks else "మీ లక్ష్యం గురించి మరికొంత సమాచారం చెప్పగలరా?"
+        else:
+            plan.reply = "Here is your plan." if plan.tasks else "Could you share more details about your goal?"
+    if daily_plan_requested(message):
+        notice = ("ఈ ప్రణాళిక ఈరోజు కోసం మాత్రమే. రోజువారీ పునరావృత షెడ్యూల్ ప్రస్తుతం అందుబాటులో లేదు."
+                  if language == "te-IN" else
+                  "This plan is for today. Repeating daily schedules are not supported yet.")
+        plan.reply = plan.reply[:3900].rstrip() + "\n\n" + notice
+    return plan
+
+
+def allocate_remaining_minutes(plan: ModelPlan, budget: int, total: int) -> None:
+    # Keep breaks intact and distribute unused time across learning activities.
+    activities = [task for task in plan.tasks
+                  if not re.search(r"\bbreak\b|విరామ", task.title, re.I)]
+    if not activities:
+        raise ValueError("A time budget requires at least one learning activity")
+    remaining = budget - total
+    weight = sum(task.minutes for task in activities)
+    shares = [(remaining * task.minutes // weight, remaining * task.minutes % weight)
+              for task in activities]
+    extra = remaining - sum(share for share, _ in shares)
+    order = sorted(range(len(activities)), key=lambda index: shares[index][1], reverse=True)
+    for index, task in enumerate(activities):
+        task.minutes += shares[index][0]
+    for index in order[:extra]:
+        activities[index].minutes += 1
+
+
+def validate_plan_time(plan: ModelPlan, message: str, preferences: dict | None) -> None:
+    explicit_budget = stated_time_budget(message)
+    limit = explicit_budget or (preferences or {}).get("daily_available_minutes")
+    total = sum(task.minutes for task in plan.tasks)
+    if limit is not None and total > limit:
+        raise TimeLimitExceeded(total, limit)
+    if limit is not None:
+        plan.available_minutes = limit
+    if explicit_budget and explicit_budget <= 1440:
+        if not plan.tasks and re.search(r"\bplan\b", message, re.I):
+            raise ValueError("Expected tasks for the supplied time budget")
+        if plan.tasks and total < explicit_budget:
+            allocate_remaining_minutes(plan, explicit_budget, total)
+
+
+def validate_reply_language(plan: ModelPlan, language: str | None) -> None:
+    has_telugu = bool(re.search(r"[\u0c00-\u0c7f]", plan.reply))
+    if language == "te-IN" and not has_telugu:
+        raise ValueError("Expected a Telugu script reply")
+    if language == "en-IN" and has_telugu:
+        raise ValueError("Expected an English reply")
+
+
 def generate_plan(message: str, response_language: str | None = None,
                   preferences: dict | None = None, history: list[ChatTurn] | None = None) -> ModelPlan:
     key = os.getenv("SARVAM_API_KEY")
@@ -317,7 +422,9 @@ def generate_plan(message: str, response_language: str | None = None,
                 "Set available_minutes to the user's stated time budget in minutes, "
                 "or null if the user did not give a time budget. The sum of all task "
                 "minutes, including breaks, must not exceed that budget. Include breaks "
-                "when useful. If essential information "
+                "when useful. Give every task a unique title, including each break. "
+                "For repeated breaks use distinct titles such as Short break after review "
+                "and Short break after practice. If essential information "
                 "is missing, ask a question in reply and return an empty tasks array. "
                 "Never claim tasks have been saved. Use the current message's language. "
                 "Use the conversation history to understand follow-up answers. If the user "
@@ -329,13 +436,14 @@ def generate_plan(message: str, response_language: str | None = None,
                    "Use Telugu script for Telugu words even for romanized input. "
                    if response_language == "te-IN" else "")
                 + ("Saved user preferences: " + json.dumps(preferences) + ". "
-                   "Use focus_minutes as a preferred study block length. Use daily_available_minutes "
+                   "Use focus_minutes as a preferred focus session length. A task can span multiple "
+                   "sessions. Do not split tasks into one task per focus minute. Use daily_available_minutes "
                    "as the default time budget only when the user gives no time budget. "
                    "Explicit instructions in the current message take precedence. "
                    if preferences else "")
                 + ("The user requested a daily plan. Recurring scheduling is unavailable. "
                    "Create a plan for today only. When a daily time budget is given, "
-                   "allocate exactly that many minutes across tasks and breaks. "
+                   "aim to allocate that many minutes across tasks and breaks without exceeding it. "
                    "The app will explain the scheduling limit. "
                    if daily_plan_requested(message) else "")
                 + "Schema: " + json.dumps(schema, ensure_ascii=False)
@@ -344,7 +452,8 @@ def generate_plan(message: str, response_language: str | None = None,
         *[turn.model_dump() for turn in (history or [])],
         {"role": "user", "content": message},
     ]
-    for attempt in range(2):
+    candidate = None
+    for attempt in range(1, 3):
         try:
             result = client.chat.completions_v2(
                 model="sarvam-105b",
@@ -356,65 +465,71 @@ def generate_plan(message: str, response_language: str | None = None,
                     "json_schema": {"name": "action_plan", "strict": True, "schema": schema},
                 },
             )
-        except Exception:
+        except Exception as exc:
+            plan_log.warning("Plan attempt %d service failure: %s", attempt, type(exc).__name__)
+            if candidate is not None:
+                return finish_plan(candidate, message, response_language, fallback=True)
             raise HTTPException(503, "Planning service unavailable") from None
+
         try:
             choice = result.choices[0]
-            plan = parse_plan(choice.message.content, choice.finish_reason)
-            explicit_budget = daily_time_budget(message) or short_time_budget(message)
-            if explicit_budget is not None:
-                total = sum(task.minutes for task in plan.tasks)
-                if total > explicit_budget:
-                    raise TimeLimitExceeded(total, explicit_budget)
-                plan.available_minutes = explicit_budget
-            if preferences and preferences.get("daily_available_minutes") and plan.available_minutes is None and plan.tasks:
-                limit = preferences["daily_available_minutes"]
-                total = sum(task.minutes for task in plan.tasks)
-                if total > limit:
-                    raise TimeLimitExceeded(total, limit)
-                plan.available_minutes = limit
-            has_telugu = bool(re.search(r"[\u0c00-\u0c7f]", plan.reply))
-            if response_language == "te-IN" and not has_telugu:
-                raise ValueError("Expected a Telugu script reply")
-            if response_language == "en-IN" and has_telugu:
-                raise ValueError("Expected an English reply")
-            if daily_plan_requested(message):
-                if explicit_budget and sum(task.minutes for task in plan.tasks) != explicit_budget:
-                    raise ValueError(f"Expected exactly {explicit_budget} minutes for today's plan")
-                notice = ("ఈ ప్రణాళిక ఈరోజు కోసం మాత్రమే. రోజువారీ పునరావృత షెడ్యూల్ ప్రస్తుతం అందుబాటులో లేదు."
-                          if response_language == "te-IN" else
-                          "This plan is for today. Repeating daily schedules are not supported yet.")
-                plan.reply = plan.reply[:3900].rstrip() + "\n\n" + notice
-            return plan
+            plan = parse_plan(choice.message.content, choice.finish_reason, label_repeated_breaks=True)
+            validate_plan_time(plan, message, preferences)
         except TimeLimitExceeded as exc:
+            log_plan_rejection(attempt, exc)
             if attempt == 1:
-                raise HTTPException(502, {
-                    "message": "Plan exceeds available time",
-                    "total_minutes": exc.total,
-                    "available_minutes": exc.limit,
-                }) from None
-            messages = messages + [{
-                "role": "user",
-                "content": (
-                    f"The previous plan totaled {exc.total} minutes including breaks, "
-                    f"but the limit is {exc.limit} minutes. Return a complete plan "
-                    "within that limit using the same schema."
-                ),
-            }]
-        except (AttributeError, IndexError, TypeError, ValueError, ValidationError) as exc:
-            if attempt == 0:
-                correction = ""
-                if isinstance(exc, ValueError) and str(exc).startswith(("Expected an English reply", "Expected a Telugu script reply", "Expected exactly ")):
-                    correction = f" {exc}."
                 messages = messages + [{
                     "role": "user",
                     "content": (
-                        "The previous response was invalid. Return only a complete JSON object "
-                        "matching the schema."
-                        + correction
-                        + (f" Use {response_language} for the reply and task titles." if response_language else "")
+                        f"The previous plan totaled {exc.total} minutes including breaks, "
+                        f"but the limit is {exc.limit} minutes. Return a complete plan "
+                        "within that limit using the same schema."
                     ),
                 }]
+                continue
+            if candidate is not None:
+                return finish_plan(candidate, message, response_language, fallback=True)
+            raise HTTPException(502, {
+                "message": "Plan exceeds available time",
+                "total_minutes": exc.total, "available_minutes": exc.limit,
+            }) from None
+        except (AttributeError, IndexError, TypeError, ValueError, ValidationError) as exc:
+            log_plan_rejection(attempt, exc)
+            if attempt == 1:
+                correction = str(exc) if type(exc) is ValueError and str(exc).startswith("Expected exactly ") else ""
+                if isinstance(exc, DuplicateTaskTitle):
+                    correction = (f"Duplicate title: {exc.title!r}. Give every task a unique title, "
+                                  "including each break, using its position or purpose.")
+                messages = messages + [{
+                    "role": "user",
+                    "content": (
+                        "The previous response was invalid. Return a complete JSON object "
+                        "matching the schema. " + correction
+                    ),
+                }]
+                continue
+            break
+
+        # A valid plan remains usable even if its reply language is wrong.
+        try:
+            validate_reply_language(plan, response_language)
+        except ValueError as exc:
+            log_plan_rejection(attempt, exc)
+            candidate = plan
+            if attempt == 1:
+                messages = messages + [{
+                    "role": "user",
+                    "content": (
+                        f"{exc}. Return the same valid tasks and time budget, "
+                        f"with the reply in {response_language}."
+                    ),
+                }]
+                continue
+            return finish_plan(candidate, message, response_language, fallback=True)
+        return finish_plan(plan, message, response_language)
+
+    if candidate is not None:
+        return finish_plan(candidate, message, response_language, fallback=True)
     raise HTTPException(502, {
         "code": "plan_generation_failed",
         "message": "We couldn't create your plan this time. Please try again.",
