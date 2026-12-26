@@ -153,9 +153,16 @@ class UserRequest(BaseModel):
     user_id: str = Field(min_length=1, max_length=128)
 
 
+class ChatTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+
 class ChatRequest(UserRequest):
     message: str = Field(min_length=1, max_length=8000)
     response_language: Literal["en-IN", "te-IN"] | None = None
+    history: list[ChatTurn] = Field(default_factory=list, max_length=12)
 
 
 class ProposedTask(BaseModel):
@@ -262,8 +269,25 @@ def delete_memory(user_id: str = Query(min_length=1, max_length=128)):
     return {"deleted": True}
 
 
+def message_language(message: str) -> str | None:
+    if re.search(r"[\u0c00-\u0c7f]", message):
+        return "te-IN"
+    if re.search(r"[A-Za-z]", message):
+        return "en-IN"
+    return None
+
+
+def short_time_budget(message: str) -> int | None:
+    match = re.fullmatch(r"\s*(\d{1,4})\s*(minutes?|mins?|hours?|hrs?)\s*[.!]?\s*", message, re.I)
+    if not match:
+        return None
+    amount = int(match.group(1))
+    minutes = amount * (60 if match.group(2).lower().startswith(("hour", "hr")) else 1)
+    return minutes if minutes > 0 else None
+
+
 def generate_plan(message: str, response_language: str | None = None,
-                  preferences: dict | None = None) -> ModelPlan:
+                  preferences: dict | None = None, history: list[ChatTurn] | None = None) -> ModelPlan:
     key = os.getenv("SARVAM_API_KEY")
     if not key:
         raise HTTPException(503, "Planning service unavailable")
@@ -281,7 +305,10 @@ def generate_plan(message: str, response_language: str | None = None,
                 "minutes, including breaks, must not exceed that budget. Include breaks "
                 "when useful. If essential information "
                 "is missing, ask a question in reply and return an empty tasks array. "
-                "Never claim tasks have been saved. Reply in the user's language. "
+                "Never claim tasks have been saved. Use the current message's language. "
+                "Use the conversation history to understand follow-up answers. If the user "
+                "supplies a time budget after you asked for it, use the earlier goal and "
+                "produce the plan with that budget. Do not ask for information already provided. "
                 "Write Telugu replies and task titles in Telugu script, even when "
                 "the user writes romanized Telugu. "
                 + ("Write the reply and task titles in English using Latin script. "
@@ -296,6 +323,7 @@ def generate_plan(message: str, response_language: str | None = None,
                 + "Schema: " + json.dumps(schema, ensure_ascii=False)
             ),
         },
+        *[turn.model_dump() for turn in (history or [])],
         {"role": "user", "content": message},
     ]
     for attempt in range(2):
@@ -315,6 +343,12 @@ def generate_plan(message: str, response_language: str | None = None,
         try:
             choice = result.choices[0]
             plan = parse_plan(choice.message.content, choice.finish_reason)
+            explicit_budget = short_time_budget(message)
+            if explicit_budget is not None:
+                total = sum(task.minutes for task in plan.tasks)
+                if total > explicit_budget:
+                    raise TimeLimitExceeded(total, explicit_budget)
+                plan.available_minutes = explicit_budget
             if preferences and preferences.get("daily_available_minutes") and plan.available_minutes is None and plan.tasks:
                 limit = preferences["daily_available_minutes"]
                 total = sum(task.minutes for task in plan.tasks)
@@ -366,13 +400,14 @@ def health():
 def chat(request: ChatRequest):
     saved = get_preferences(request.user_id)
     preferences = {key: value for key, value in saved.items() if key != "updated_at" and value is not None}
-    language = request.response_language or preferences.get("preferred_language")
+    language = (message_language(request.message) or request.response_language
+                or preferences.get("preferred_language") or "en-IN")
+    options = {}
     if preferences:
-        proposal = generate_plan(request.message, language, preferences=preferences)
-    elif language:
-        proposal = generate_plan(request.message, language)
-    else:
-        proposal = generate_plan(request.message)
+        options["preferences"] = preferences
+    if request.history:
+        options["history"] = request.history
+    proposal = generate_plan(request.message, language, **options)
     if not proposal.tasks:
         return {"reply": proposal.reply, "plan_id": None, "plan": None}
     tasks = [task.model_dump() for task in proposal.tasks]

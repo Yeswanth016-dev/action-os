@@ -7,7 +7,7 @@ from app import main
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
-    monkeypatch.setattr(main, "generate_plan", lambda message: main.ModelPlan(
+    monkeypatch.setattr(main, "generate_plan", lambda message, *args, **kwargs: main.ModelPlan(
         reply="Review this plan.",
         available_minutes=None,
         tasks=[main.ProposedTask(title="Study chapter one", minutes=40, priority="high")],
@@ -40,7 +40,7 @@ def test_plan_approval(client):
 
 
 def test_clarification(client, monkeypatch):
-    monkeypatch.setattr(main, "generate_plan", lambda message: main.ModelPlan(reply="When?", available_minutes=None, tasks=[]))
+    monkeypatch.setattr(main, "generate_plan", lambda message, *args, **kwargs: main.ModelPlan(reply="When?", available_minutes=None, tasks=[]))
     response = client.post("/api/chat", json={"user_id": "student-1", "message": "Study"})
     assert response.json() == {"reply": "When?", "plan_id": None, "plan": None}
 

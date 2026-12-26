@@ -11,7 +11,7 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'focus.db'}")
     clock = [datetime(2026, 12, 25, 10, tzinfo=timezone.utc)]
     monkeypatch.setattr(main, "utc_datetime", lambda: clock[0])
-    monkeypatch.setattr(main, "generate_plan", lambda message: main.ModelPlan(
+    monkeypatch.setattr(main, "generate_plan", lambda message, *args, **kwargs: main.ModelPlan(
         reply="Review", available_minutes=60,
         tasks=[main.ProposedTask(title="Study", minutes=10, priority="high"),
                main.ProposedTask(title="Practice", minutes=15, priority="medium")],

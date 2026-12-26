@@ -17,7 +17,7 @@ def test_calendar_events_and_task_schedule(monkeypatch, tmp_path):
     assert client.post("/api/calendar/events", json={**event, "ends_at": event["starts_at"]}).status_code == 422
     assert client.put(f"/api/calendar/events/{eid}", json={**event, "user_id": "two"}).status_code == 404
     assert client.put(f"/api/calendar/events/{eid}", json={**event, "title": "Review"}).status_code == 200
-    monkeypatch.setattr(main, "generate_plan", lambda message: main.ModelPlan(
+    monkeypatch.setattr(main, "generate_plan", lambda message, *args, **kwargs: main.ModelPlan(
         reply="Review", available_minutes=None,
         tasks=[main.ProposedTask(title="Read", minutes=20, priority="low")]))
     plan = client.post("/api/chat", json={"user_id": "one", "message": "Read"}).json()

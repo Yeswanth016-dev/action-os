@@ -81,6 +81,7 @@ function App() {
   const [taskFilter, setTaskFilter] = useState('All');
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState([]);
+  const [chatHistory, setChatHistory] = useState([]);
   const [proposal, setProposal] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -356,8 +357,7 @@ function App() {
     event?.preventDefault();
     if (!input.trim() || busy || voiceState !== 'idle') return;
     const message = input.trim();
-    const language = /[\u0c00-\u0c7f]/u.test(message) ? 'te-IN' :
-      draftLanguage || (voiceLanguage !== 'unknown' ? voiceLanguage : null);
+    const language = draftLanguage || (voiceLanguage !== 'unknown' ? voiceLanguage : null);
     setInput('');
     setDraftLanguage(null);
     setTranscriptReady(false);
@@ -366,9 +366,11 @@ function App() {
     setMessages(previous => [...previous, {role: 'user', text: message}]);
     setBusy(true);
     try {
-      const result = await api('/chat', {method: 'POST', body: {message, ...(language ? {response_language: language} : {})}});
+      const result = await api('/chat', {method: 'POST', body: {message, history: chatHistory, ...(language ? {response_language: language} : {})}});
       setConnected(true);
-      setMessages(previous => [...previous, {role: 'agent', text: result.reply, language: language || languageFor(result.reply)}]);
+      setMessages(previous => [...previous, {role: 'agent', text: result.reply, language: languageFor(result.reply)}]);
+      setChatHistory(previous => [...previous, {role: 'user', content: message},
+        {role: 'assistant', content: result.reply}].slice(-12));
       setProposal(result.plan_id && result.plan ? {...result.plan, id: result.plan_id} : null);
     } catch (err) {
       setError(err.message);

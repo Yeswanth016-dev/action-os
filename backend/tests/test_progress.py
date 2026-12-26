@@ -9,7 +9,7 @@ def test_progress_counts_and_ist_boundary(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'progress.db'}")
     clock = [datetime(2026, 12, 25, 18, 29, tzinfo=timezone.utc)]
     monkeypatch.setattr(main, "utc_datetime", lambda: clock[0])
-    monkeypatch.setattr(main, "generate_plan", lambda message: main.ModelPlan(
+    monkeypatch.setattr(main, "generate_plan", lambda message, *args, **kwargs: main.ModelPlan(
         reply="Review", available_minutes=None,
         tasks=[main.ProposedTask(title=f"Task {i}", minutes=10, priority="medium") for i in range(4)],
     ))
@@ -64,7 +64,7 @@ def test_progress_reconciles_expiry_and_counts_live_time(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'progress.db'}")
     clock = [datetime(2026, 12, 25, 12, tzinfo=timezone.utc)]
     monkeypatch.setattr(main, "utc_datetime", lambda: clock[0])
-    monkeypatch.setattr(main, "generate_plan", lambda message: main.ModelPlan(
+    monkeypatch.setattr(main, "generate_plan", lambda message, *args, **kwargs: main.ModelPlan(
         reply="Review", available_minutes=None,
         tasks=[main.ProposedTask(title="Study", minutes=1, priority="high")],
     ))

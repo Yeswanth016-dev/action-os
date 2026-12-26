@@ -37,7 +37,7 @@ def test_weekly_insights_use_ist_recorded_activity(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'insights.db'}")
     now = [datetime(2026, 12, 25, 18, 29, tzinfo=timezone.utc)]
     monkeypatch.setattr(main, "utc_datetime", lambda: now[0])
-    monkeypatch.setattr(main, "generate_plan", lambda message: main.ModelPlan(
+    monkeypatch.setattr(main, "generate_plan", lambda message, *args, **kwargs: main.ModelPlan(
         reply="Review", available_minutes=None,
         tasks=[main.ProposedTask(title="Read", minutes=10, priority="low")]))
     client = TestClient(main.app)

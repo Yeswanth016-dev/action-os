@@ -20,8 +20,18 @@ Request
 {"user_id":"student-1","message":"Study two chapters in 90 minutes today"}
 ```
 
-An optional `response_language` of `en-IN` or `te-IN` requests that language.
+The server detects English and Telugu script from the current message first.
+An optional `response_language` of `en-IN` or `te-IN` is a hint for unclear
+messages. The saved preference is the next fallback, followed by English.
 Telugu responses use Telugu script.
+
+For follow-up questions, send up to 12 previous turns in `history`. Each turn
+has a `user` or `assistant` role and a content string of up to 8000 characters.
+The browser keeps this history in memory until the page is refreshed.
+
+```json
+{"user_id":"student-1","message":"60 minutes","history":[{"role":"user","content":"Plan my Python study"},{"role":"assistant","content":"How much time do you have?"}]}
+```
 
 Response
 
@@ -48,7 +58,7 @@ The server stores the proposal and returns its ID in `plan_id` and `plan.id`.
 The tasks shown in the proposal are not saved task records yet.
 The model may ask for clarification instead of proposing tasks. In that case
 `plan_id` and `plan` are null and `reply` contains the question. Send the
-clarified goal in a new chat request.
+clarification in a new chat request with the previous turns in `history`.
 
 `available_minutes` is the time budget extracted from the user's message,
 or null when no budget was given. The server checks the sum of all task
