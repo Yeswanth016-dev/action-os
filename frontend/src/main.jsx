@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import './style.css';
 import './theme.css';
+import './dashboard.css';
+import {Dashboard, DashboardHeader} from './Dashboard.jsx';
 import {BrandMark, Illustration, Landscape} from './Illustrations.jsx';
 import {CalendarPage, HabitsPage} from './CalendarHabits.jsx';
 import {WorkspacePage, SettingsPage} from './WorkspacePages.jsx';
@@ -497,20 +499,20 @@ function App() {
       onClose={() => setPaletteOpen(false)} onNavigate={productNavigate} onAction={productAction}/>}
     {quickTask && <TaskDialog api={api} onClose={() => setQuickTask(false)} onSaved={refreshTasks}/>}
     <main>
-      <header>
+      {page === 'Dashboard' ? <DashboardHeader onSearch={() => setPaletteOpen(true)} onNavigate={setPage}/> : <header>
         <div className="crumb">Workspace <span>/</span> <b>{page}</b></div>
         <button className="searchtrigger" onClick={() => setPaletteOpen(true)}><Search size={16}/> Search <kbd>⌘ / Ctrl K</kbd></button>
         <div className="date"><CalendarDays size={16}/>{new Date().toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'})}</div>
-      </header>
+      </header>}
       <section className="content">
         {error && <div className="error" role="alert">{error}
           {page === 'Command Center' && failedChat && <button className="secondary" disabled={busy}
             onClick={() => send(null, failedChat)}>Retry plan</button>}
           <button aria-label="Dismiss error" onClick={() => {setError(''); setFailedChat(null);}}>×</button></div>}
-        {page === 'Dashboard' ? <Dashboard tasks={tasks} focus={focus} progress={progress}
+        {page === 'Dashboard' ? <Dashboard api={api} userId={userId} tasks={tasks} focus={focus} progress={progress}
           loading={loading || progressLoading} error={progressError}
           onStart={id => focusAction('start', id)} onRetry={() => setProgressRefresh(value => value + 1)}
-          onNavigate={setPage} onAction={productAction}/> :
+          onNavigate={setPage} onOpenItem={productNavigate} onAction={productAction}/> :
         page === 'Automation Center' ? <AutomationPage api={api} userId={userId}/> :
         page === 'Reports' ? <ReviewPage api={api} userId={userId}/> :
         page === 'Routines' ? <RoutinesPage api={api} userId={userId}/> :
@@ -753,94 +755,6 @@ function Landing({onNavigate}) {
       <p>Review AI-generated plans before saving tasks. Use Focus Studio to track time and record your check-in.</p>
     </section>
   </div>;
-}
-
-function Dashboard({tasks, focus, progress, loading, error, onRetry, onNavigate, onStart, onAction}) {
-  const [overview, setOverview] = useState(null);
-  const [overviewError, setOverviewError] = useState('');
-  const [overviewRefresh, setOverviewRefresh] = useState(0);
-  const [brief, setBrief] = useState(null);
-  const [briefBusy, setBriefBusy] = useState(false);
-  const [briefError, setBriefError] = useState('');
-  useEffect(() => {
-    let live = true;
-    api('/overview?user_id=' + encodeURIComponent(userId))
-      .then(data => {if (live) {setOverview(data); setOverviewError('');}})
-      .catch(err => {if (live) setOverviewError(err.message);});
-    return () => {live = false;};
-  }, [overviewRefresh, tasks]);
-  const next = tasks.find(task => ['pending', 'partly_done'].includes(task.status));
-  const total = progress ? progress.completed_tasks + progress.open_tasks + progress.awaiting_confirmation_tasks : 0;
-  const completion = total ? Math.round(progress.completed_tasks / total * 100) : 0;
-  return <>
-    <div className="eyebrow"><span className="dot"/> YOUR WORKSPACE</div>
-    <div className="dashboardheading"><div><h1>Dashboard</h1><p className="sub">Your tasks and focus activity at a glance.</p></div>
-      {!loading && progress && !error && <div className="completionwidget">
-        <div className="completionring" style={{'--completion': completion + '%'}}><span>{completion}%</span></div>
-        <div><b>Task progress</b><small>{total ? progress.completed_tasks + ' of ' + total + ' tasks completed' : 'No tasks yet'}</small></div>
-      </div>}
-    </div>
-    {error && <div className="error" role="alert">Could not load Insights. {error} <button onClick={onRetry}>Retry</button></div>}
-    <div className="quickactions" aria-label="Quick actions">
-      {['Create task','Create project','Add goal','Add calendar event'].map(action =>
-        <button className="secondary" key={action} onClick={() => onAction(action)}><Plus size={15}/>{action}</button>)}
-      <button className="secondary" onClick={() => onNavigate('Command Center')}><Sparkles size={15}/> Open Command Center</button>
-      <button className="secondary" onClick={() => onNavigate('My Tasks')}><Timer size={15}/> Start focus</button>
-    </div>
-    {overviewError ? <div className="error" role="alert">{overviewError}
-      <button onClick={() => setOverviewRefresh(n => n + 1)}>Retry</button></div> : !overview ?
-      <p className="empty">Loading daily briefing…</p> : <section className="dashboardcard briefing">
-        <div className="cardhead"><h2>Daily briefing</h2><span className="badge">{overview.date} · IST</span></div>
-        <p>{overview.completed_today} completed today · {overview.pending} open · {overview.overdue} overdue</p>
-        <p>{overview.habits_checked} of {overview.habit_count} habits checked today · Longest current streak {overview.habit_streak} days</p>
-        <button className="secondary" disabled={briefBusy} onClick={async () => {
-          setBriefBusy(true); setBriefError('');
-          try {setBrief(await api('/overview/briefing', {method:'POST', body:{}}));}
-          catch (err) {setBriefError(err.message);} finally {setBriefBusy(false);}
-        }}>{briefBusy ? 'Preparing briefing…' : 'Generate AI briefing'}</button>
-        {briefError && <p className="error" role="alert">{briefError}</p>}
-        {brief && <div role="status"><p>{brief.summary}</p><p>{brief.next_action}</p></div>}
-        <b>Suggested next action</b>
-        <p>{overview.priorities[0] ? 'Work on ' + overview.priorities[0].title : 'Create a task or ask Command Center for a plan.'}</p>
-        {overview.priorities.map(task => <div className="dashrow" key={task.id}>
-          <span>{task.title}</span><small>{task.priority} · {task.due_date || 'No due date'}</small></div>)}
-        <p className="memoryhint">Goal progress {overview.goals.length ? overview.goals.map(g => g.title + ' ' + g.progress + '%').join(' · ') : 'No goals yet'}</p>
-      </section>}
-    <div className="dashboardgrid">
-      <div className="dashboardcard dashboardcommand"><div className="staticon"><Sparkles size={19}/></div>
-        <h2>AI Command Center</h2><p>Describe your goal and review a plan before saving.</p>
-        <button className="secondary" onClick={() => onNavigate('Command Center')}>Open conversation <ArrowRight size={15}/></button>
-      </div>
-      <div className="dashboardcard"><div className="cardhead"><h2>Today's schedule</h2><span className="badge">IST</span></div>
-        {!overview ? <p>{overviewError ? 'Schedule unavailable.' : 'Loading schedule…'}</p> :
-          overview.schedule.length ? overview.schedule.map((item, index) => <div className="dashrow" key={index}>
-            <span className="schedulemark"/><span className="grow">{item.title}</span>
-            <small>{istTime(item.at)} · {item.minutes} min {item.priority ? '· ' + item.priority : ''}</small>
-          </div>) : <p>No tasks or events scheduled for today.</p>}
-        <button className="textbutton" onClick={() => onNavigate('My Tasks')}>View tasks <ArrowRight size={14}/></button>
-      </div>
-    </div>
-    <div className="sectiontitle"><div><div className="eyebrow">RECORDED ACTIVITY</div><h2>Workspace overview</h2></div></div>
-    {loading ? <div className="empty panel-empty">Loading activity…</div> : progress && !error ?
-      <div className="stats progressstats">
-        <Stat icon={CircleCheck} value={progress.completed_tasks} label="Tasks completed"/>
-        <Stat icon={ListTodo} value={progress.open_tasks} label="Open tasks"/>
-        <Stat icon={Timer} value={progress.awaiting_confirmation_tasks} label="Awaiting confirmation"/>
-        <Stat icon={ChartNoAxesCombined} value={progress.total_focus_minutes} label="Focus minutes"/>
-      </div> : null}
-    <button className="textbutton" onClick={() => onNavigate('Insights')}>View Insights <ArrowRight size={14}/></button>
-    <div className="dashboardgrid dashboardsecondary">
-      <div className="dashboardcard"><div className="staticon"><ListTodo size={19}/></div><h2>Next task</h2>
-        {loading ? <p>Loading…</p> : next ? <><p className="nexttitle">{next.title} · {next.minutes} min</p>
-          <button className="primary" disabled={!!focus} onClick={() => onStart(next.id)}><Play size={15}/> Start focus</button></> :
-          <><p>No open tasks yet.</p><button className="textbutton" onClick={() => onNavigate('My Tasks')}>Open My Tasks <ArrowRight size={14}/></button></>}
-      </div>
-      <div className="dashboardcard"><div className="staticon"><Timer size={19}/></div><h2>Focus Studio</h2>
-        <p>{focus ? focus.session.task_title : 'No active focus session.'}</p>
-        <button className="textbutton" onClick={() => onNavigate('Focus Studio')}>Open Focus Studio <ArrowRight size={14}/></button>
-      </div>
-    </div>
-  </>;
 }
 
 const emptyPreferences = {preferred_language: '', focus_minutes: '', daily_available_minutes: ''};
