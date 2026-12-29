@@ -117,3 +117,22 @@ for development startup tests.
 
 The long-term product vision is preserved in [docs/ROADMAP.md](docs/ROADMAP.md).
 The supplied text ends during section 10.
+
+## Workspace expansion
+
+The workspace also includes Projects & Goals, global search (Cmd/Ctrl+K),
+manual task creation, reviewed rescheduling suggestions, local notifications,
+routines, focus presets and session notes, weekly reports with CSV export,
+time categories, achievements, and user-enabled notification automation rules.
+Notes support tags, archiving, templates and opt-in autosave. Goal and note
+assistants produce drafts for review before saving. AI reviews and suggestions
+require the configured Sarvam key.
+
+Calendar recurrence creates a bounded set of individual events. Dragging a
+scheduled item to a day opens an edit form for confirmation. Browser reminders
+require explicit permission and the app to remain open. Automation rules run
+when evaluated or while browser reminders are enabled. There is no background
+server scheduler or external calendar synchronization.
+
+See [the product assessment](docs/PRODUCT-PLAN.md) for the phased scope and
+remaining work, and [the API contract](docs/api-contract.md) for the endpoints.

@@ -78,6 +78,63 @@ def database():
                 elapsed_seconds REAL NOT NULL DEFAULT 0,
                 ended_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS os_automations (
+                id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, trigger_type TEXT NOT NULL,
+                enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS os_automation_runs (
+                id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, rule_id INTEGER NOT NULL REFERENCES os_automations(id) ON DELETE CASCADE,
+                source_key TEXT NOT NULL, outcome TEXT NOT NULL, created_at TEXT NOT NULL,
+                UNIQUE(rule_id, source_key)
+            );
+            CREATE TABLE IF NOT EXISTS os_task_categories (
+                task_id INTEGER PRIMARY KEY REFERENCES os_tasks(id) ON DELETE CASCADE,
+                user_id TEXT NOT NULL, category TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS os_focus_details (
+                session_id INTEGER PRIMARY KEY REFERENCES os_focus_sessions(id) ON DELETE CASCADE,
+                user_id TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', distractions INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS os_routines (
+                id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL,
+                steps_json TEXT NOT NULL, time_of_day TEXT, reminder INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS os_task_dependencies (
+                user_id TEXT NOT NULL, task_id INTEGER NOT NULL REFERENCES os_tasks(id) ON DELETE CASCADE,
+                depends_on INTEGER NOT NULL REFERENCES os_tasks(id) ON DELETE CASCADE,
+                PRIMARY KEY (user_id, task_id, depends_on)
+            );
+            CREATE TABLE IF NOT EXISTS os_notifications (
+                id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, source_key TEXT NOT NULL,
+                category TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL,
+                read_at TEXT, snoozed_until TEXT, UNIQUE(user_id, source_key)
+            );
+            CREATE TABLE IF NOT EXISTS os_notification_settings (
+                user_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS os_projects (
+                id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
+                description TEXT NOT NULL, due_date TEXT, priority TEXT NOT NULL,
+                status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS os_goals (
+                id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
+                description TEXT NOT NULL, due_date TEXT, priority TEXT NOT NULL,
+                status TEXT NOT NULL, period TEXT NOT NULL,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS os_milestones (
+                id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL,
+                parent_id INTEGER NOT NULL, title TEXT NOT NULL, due_date TEXT,
+                completed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS os_collection_tasks (
+                user_id TEXT NOT NULL, kind TEXT NOT NULL, parent_id INTEGER NOT NULL,
+                task_id INTEGER NOT NULL REFERENCES os_tasks(id) ON DELETE CASCADE,
+                PRIMARY KEY (user_id, kind, parent_id, task_id)
+            );
             CREATE TABLE IF NOT EXISTS os_note_folders (
                 id INTEGER PRIMARY KEY,
                 user_id TEXT NOT NULL,
@@ -144,6 +201,21 @@ def database():
                 row["name"] for row in connection.execute("PRAGMA table_info(os_tasks)")
             }:
                 connection.execute("ALTER TABLE os_tasks ADD COLUMN scheduled_at TEXT")
+            connection.commit()
+        if not {"completed_at", "due_date"}.issubset({row["name"] for row in connection.execute("PRAGMA table_info(os_tasks)")}):
+            connection.execute("BEGIN IMMEDIATE")
+            task_columns = {row["name"] for row in connection.execute("PRAGMA table_info(os_tasks)")}
+            for column in ("completed_at", "due_date"):
+                if column not in task_columns:
+                    connection.execute(f"ALTER TABLE os_tasks ADD COLUMN {column} TEXT")
+            connection.commit()
+        if not {"archived", "tags_json"}.issubset({row["name"] for row in connection.execute("PRAGMA table_info(os_notes)")}):
+            connection.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(os_notes)")}
+            if "archived" not in columns:
+                connection.execute("ALTER TABLE os_notes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+            if "tags_json" not in columns:
+                connection.execute("ALTER TABLE os_notes ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'")
             connection.commit()
         with connection:
             yield connection
@@ -731,6 +803,12 @@ def start_focus(request: FocusStart):
             raise HTTPException(404, "Task not found")
         if task["status"] not in ("pending", "partly_done"):
             raise HTTPException(409, "Task cannot be started in its current state")
+        blocked = connection.execute("""SELECT t.title FROM os_task_dependencies d JOIN os_tasks t
+            ON t.id = d.depends_on AND t.user_id = d.user_id
+            WHERE d.user_id = ? AND d.task_id = ? AND t.status != 'completed'""",
+            (request.user_id, request.task_id)).fetchall()
+        if blocked:
+            raise HTTPException(409, "Complete prerequisite tasks before starting this task")
         duration = request.planned_minutes or task["minutes"]
         stamp = utc_string(now)
         cursor = connection.execute(
@@ -800,8 +878,8 @@ def check_in(session_id: int, request: FocusCheckIn):
         status = "pending" if request.outcome == "reschedule" else request.outcome
         scheduled = utc_string(request.scheduled_at) if request.scheduled_at else None
         connection.execute(
-            "UPDATE os_tasks SET status = ?, scheduled_at = ? WHERE id = ? AND user_id = ?",
-            (status, scheduled, row["task_id"], request.user_id),
+            "UPDATE os_tasks SET status = ?, scheduled_at = ?, completed_at = ? WHERE id = ? AND user_id = ?",
+            (status, scheduled, utc_string(now) if status == "completed" else None, row["task_id"], request.user_id),
         )
         connection.execute(
             "UPDATE os_focus_sessions SET state = 'ended' WHERE id = ?", (session_id,),
@@ -884,3 +962,23 @@ app.include_router(calendar_habits_router)
 from .workspace import router as workspace_router
 
 app.include_router(workspace_router)
+
+
+from .productivity import router as productivity_router
+
+app.include_router(productivity_router)
+
+from .execution import router as execution_router
+app.include_router(execution_router)
+
+from .studio import router as studio_router
+app.include_router(studio_router)
+
+from .reports import router as reports_router
+app.include_router(reports_router)
+
+from .automation import router as automation_router
+app.include_router(automation_router)
+
+from .knowledge import router as knowledge_router
+app.include_router(knowledge_router)

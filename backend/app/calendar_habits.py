@@ -1,6 +1,6 @@
 """Calendar and daily habits for the local workspace."""
 from datetime import date, datetime, time, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
@@ -16,6 +16,8 @@ class EventSave(UserRequest):
     title: str = Field(min_length=1, max_length=200)
     starts_at: AwareDatetime
     ends_at: AwareDatetime
+    recurrence: Literal["none", "daily", "weekly"] = "none"
+    occurrences: int = Field(default=1, ge=1, le=52)
 
     @model_validator(mode="after")
     def valid_range(self):
@@ -64,14 +66,49 @@ def calendar(start: date, end: date, user_id: UserId):
             "events": [dict(row) for row in events], "tasks": [dict(row) for row in tasks]}
 
 
+class ConflictCheck(UserRequest):
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+    event_id: int | None = None
+    task_id: int | None = None
+
+    @model_validator(mode="after")
+    def valid_range(self):
+        if self.ends_at <= self.starts_at:
+            raise ValueError("End must be after start")
+        return self
+
+
+@router.post("/api/calendar/conflicts")
+def calendar_conflicts(request: ConflictCheck):
+    with database() as db:
+        results = []
+        for row in db.execute("SELECT * FROM os_calendar_events WHERE user_id = ?", (request.user_id,)):
+            if row["id"] != request.event_id and datetime.fromisoformat(row["starts_at"]) < request.ends_at and datetime.fromisoformat(row["ends_at"]) > request.starts_at:
+                results.append({"kind":"event", "title":row["title"]})
+        for row in db.execute("SELECT * FROM os_tasks WHERE user_id = ? AND scheduled_at IS NOT NULL AND status != 'completed'", (request.user_id,)):
+            start = datetime.fromisoformat(row["scheduled_at"])
+            if row["id"] != request.task_id and start < request.ends_at and start + timedelta(minutes=row["minutes"]) > request.starts_at:
+                results.append({"kind":"task", "title":row["title"]})
+        return results
+
+
 @router.post("/api/calendar/events", status_code=201)
 def create_event(request: EventSave):
     with database() as connection:
-        cursor = connection.execute(
-            "INSERT INTO os_calendar_events (user_id, title, starts_at, ends_at, created_at) VALUES (?, ?, ?, ?, ?)",
-            (request.user_id, request.title, utc_string(request.starts_at), utc_string(request.ends_at), utc_now()),
-        )
-        return dict(connection.execute("SELECT * FROM os_calendar_events WHERE id = ?", (cursor.lastrowid,)).fetchone())
+        count = request.occurrences if request.recurrence != "none" else 1
+        interval = timedelta(days=7 if request.recurrence == "weekly" else 1)
+        first_id = None
+        for index in range(count):
+            offset = interval * index
+            cursor = connection.execute(
+                "INSERT INTO os_calendar_events (user_id, title, starts_at, ends_at, created_at) VALUES (?, ?, ?, ?, ?)",
+                (request.user_id, request.title, utc_string(request.starts_at + offset),
+                 utc_string(request.ends_at + offset), utc_now()),
+            )
+            if first_id is None:
+                first_id = cursor.lastrowid
+        return dict(connection.execute("SELECT * FROM os_calendar_events WHERE id = ?", (first_id,)).fetchone())
 
 
 @router.put("/api/calendar/events/{event_id}")
@@ -118,8 +155,18 @@ def habit_payload(connection, row, today: date):
     while cursor.isoformat() in day_set:
         streak += 1
         cursor -= timedelta(days=1)
+    longest = run = 0
+    previous = None
+    for value in days:
+        current = date.fromisoformat(value)
+        run = run + 1 if previous and current == previous + timedelta(days=1) else 1
+        longest = max(longest, run)
+        previous = current
+    created = datetime.fromisoformat(row["created_at"]).astimezone(IST).date()
+    opportunities = max(1, (today - created).days + 1)
     return {**dict(row), "checked_today": today.isoformat() in day_set,
-            "streak": streak, "checkin_dates": days}
+            "streak": streak, "longest_streak": longest, "completion_percent": round(len(days) * 100 / opportunities),
+            "checkin_dates": days}
 
 
 def local_today():

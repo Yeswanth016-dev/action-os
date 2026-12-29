@@ -1,4 +1,5 @@
 """Notes and folders in the local workspace."""
+import json
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
@@ -20,6 +21,8 @@ class NoteSave(UserRequest):
     content: str = Field(default="", max_length=50000)
     folder_id: int | None = Field(default=None, gt=0)
     pinned: bool = False
+    archived: bool = False
+    tags: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(default_factory=list, max_length=20)
 
     @field_validator("title")
     @classmethod
@@ -30,7 +33,8 @@ class NoteSave(UserRequest):
 
 
 def note_row(row):
-    return {**dict(row), "pinned": bool(row["pinned"])}
+    return {**{k:v for k,v in dict(row).items() if k != "tags_json"}, "pinned": bool(row["pinned"]),
+            "archived": bool(row["archived"]), "tags": json.loads(row["tags_json"])}
 
 
 def check_folder(connection, folder_id, user_id):
@@ -87,9 +91,9 @@ def create_note(request: NoteSave):
         check_folder(connection, request.folder_id, request.user_id)
         now = utc_now()
         cursor = connection.execute(
-            """INSERT INTO os_notes (user_id, folder_id, title, content, pinned, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (request.user_id, request.folder_id, request.title, request.content, request.pinned, now, now),
+            """INSERT INTO os_notes (user_id, folder_id, title, content, pinned, created_at, updated_at, archived, tags_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (request.user_id, request.folder_id, request.title, request.content, request.pinned, now, now, request.archived, json.dumps(request.tags)),
         )
         return note_row(connection.execute("SELECT * FROM os_notes WHERE id = ?", (cursor.lastrowid,)).fetchone())
 
@@ -99,9 +103,9 @@ def update_note(note_id: int, request: NoteSave):
     with database() as connection:
         check_folder(connection, request.folder_id, request.user_id)
         cursor = connection.execute(
-            """UPDATE os_notes SET folder_id = ?, title = ?, content = ?, pinned = ?, updated_at = ?
+            """UPDATE os_notes SET folder_id = ?, title = ?, content = ?, pinned = ?, updated_at = ?, archived = ?, tags_json = ?
             WHERE id = ? AND user_id = ?""",
-            (request.folder_id, request.title, request.content, request.pinned, utc_now(), note_id, request.user_id),
+            (request.folder_id, request.title, request.content, request.pinned, utc_now(), request.archived, json.dumps(request.tags), note_id, request.user_id),
         )
         if not cursor.rowcount:
             raise HTTPException(404, "Note not found")

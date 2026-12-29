@@ -2,36 +2,50 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {
   LayoutDashboard, ListTodo, Timer, ChartNoAxesCombined, Brain, Sparkles,
-  Send, Check, ArrowUpRight, ArrowRight, Flame, LayoutGrid, CalendarDays, FolderOpen, Settings, Menu, X, CircleCheck, Play, Pause, Square, Mic, Volume2
+  Search, FolderKanban, Plus, Send, Check, ArrowUpRight, ArrowRight, Flame, LayoutGrid, CalendarDays, FolderOpen, Settings, Menu, X, CircleCheck, Play, Pause, Square, Mic, Volume2
 } from 'lucide-react';
 import './style.css';
+import './theme.css';
 import {BrandMark, Illustration, Landscape} from './Illustrations.jsx';
 import {CalendarPage, HabitsPage} from './CalendarHabits.jsx';
 import {WorkspacePage, SettingsPage} from './WorkspacePages.jsx';
+import {CommandPalette, OrganizationPage, TaskDialog, TaskDependencies} from './ProductPages.jsx';
+import {ExecutionPage} from './ExecutionPages.jsx';
+import {RoutinesPage, FocusExtras, BreakTimer} from './StudioPages.jsx';
+import {ReviewPage} from './ReviewPage.jsx';
+import {AutomationPage} from './AutomationPage.jsx';
 
 const navigation = [
   ['Dashboard', LayoutGrid],
   ['Command Center', LayoutDashboard],
   ['My Tasks', ListTodo],
+  ['Projects & Goals', FolderKanban],
+  ['Rescheduler', CalendarDays],
+  ['Notifications', Brain],
   ['Focus Studio', Timer],
   ['Calendar', CalendarDays],
   ['Habits', Flame],
+  ['Routines', CalendarDays],
   ['My Workspace', FolderOpen],
   ['Insights', ChartNoAxesCombined],
+  ['Reports', ChartNoAxesCombined],
+  ['Automation Center', Sparkles],
   ['AI Memory', Brain],
   ['Settings', Settings],
 ];
 
 const pageHashes = {
   'Landing': '#home', 'Dashboard': '#dashboard', 'Command Center': '#command', 'My Tasks': '#tasks', 'Focus Studio': '#focus',
-  'Calendar': '#calendar', 'Habits': '#habits', 'My Workspace': '#workspace', 'Insights': '#progress', 'AI Memory': '#memory', 'Settings': '#settings',
+  'Projects & Goals': '#organize', 'Rescheduler': '#reschedule', 'Notifications': '#notifications', 'Calendar': '#calendar', 'Habits': '#habits', 'Routines': '#routines', 'My Workspace': '#workspace', 'Insights': '#progress', 'Reports': '#reports', 'Automation Center': '#automation', 'AI Memory': '#memory', 'Settings': '#settings',
 };
-const defaultSettings = {startPage:'Landing', reduceMotion:false};
+const defaultSettings = {startPage:'Landing', reduceMotion:false, accent:'violet', calendarView:'Month'};
 function readSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem('action-os-display-settings') || '{}');
     return {startPage:['Landing','Dashboard','Command Center'].includes(saved.startPage) ? saved.startPage : 'Landing',
-      reduceMotion:saved.reduceMotion === true};
+      reduceMotion:saved.reduceMotion === true,
+      accent:['violet','teal','indigo'].includes(saved.accent) ? saved.accent : 'violet',
+      calendarView:['Month','Week','Day','Agenda'].includes(saved.calendarView) ? saved.calendarView : 'Month'};
   } catch {return defaultSettings;}
 }
 function pageFromHash() {
@@ -73,10 +87,48 @@ function App() {
   const [page, setCurrentPage] = useState(pageFromHash);
   const [settings, setSettings] = useState(readSettings);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [quickTask, setQuickTask] = useState(false);
+  const [productTarget, setProductTarget] = useState(null);
+  const [productIntent, setProductIntent] = useState(null);
+  const [calendarCreate, setCalendarCreate] = useState(false);
+  useEffect(() => {
+    function shortcut(event) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault(); setPaletteOpen(true);
+      }
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
   useEffect(() => {
     document.documentElement.classList.toggle('reduce-motion', settings.reduceMotion);
+    document.documentElement.dataset.accent = settings.accent;
     localStorage.setItem('action-os-display-settings', JSON.stringify(settings));
   }, [settings]);
+  useEffect(() => {
+    let live = true;
+    async function deliverReminders() {
+      if (!('Notification' in window) || Notification.permission !== 'granted' ||
+          localStorage.getItem('action-os-browser-reminders') !== 'on') return;
+      try {
+        await api('/automations/run', {method:'POST', body:{}});
+        const result = await api('/notifications?user_id=' + encodeURIComponent(userId));
+        if (!live) return;
+        const key = 'action-os-delivered-' + userId;
+        const delivered = new Set(JSON.parse(localStorage.getItem(key) || '[]'));
+        for (const item of result.notifications) {
+          if (!item.read_at && !item.snoozed && !delivered.has(item.id)) {
+            new Notification('ACTION OS', {body:item.title}); delivered.add(item.id);
+          }
+        }
+        localStorage.setItem(key, JSON.stringify([...delivered].slice(-500)));
+      } catch { /* The notification center remains available for retry. */ }
+    }
+    deliverReminders();
+    const timer = setInterval(deliverReminders, 60000);
+    return () => {live = false; clearInterval(timer);};
+  }, []);
   const [tasks, setTasks] = useState([]);
   const [taskFilter, setTaskFilter] = useState('All');
   const [input, setInput] = useState('');
@@ -223,6 +275,7 @@ function App() {
 
   function setPage(next) {
     setMenuOpen(false);
+    setProductTarget(null); setProductIntent(null); setCalendarCreate(false);
     window.scrollTo({top: 0, behavior: 'instant'});
     window.location.hash = pageHashes[next];
     setCurrentPage(next);
@@ -269,6 +322,14 @@ function App() {
   }
 
   useEffect(() => {
+    if (!['Dashboard', 'My Tasks', 'Projects & Goals', 'Focus Studio', 'Calendar'].includes(page)) return;
+    let live = true;
+    api('/tasks?user_id=' + encodeURIComponent(userId)).then(saved => {if (live) setTasks(saved);})
+      .catch(err => {if (live) setError(err.message);});
+    return () => {live = false;};
+  }, [page]);
+
+  useEffect(() => {
     let active = true;
     Promise.all([api('/health'), api('/tasks?user_id=' + encodeURIComponent(userId)),
       api('/focus?user_id=' + encodeURIComponent(userId))])
@@ -307,13 +368,13 @@ function App() {
     return () => {active = false; clearInterval(ticker); clearInterval(poll);};
   }, [focusId, focusState]);
 
-  async function focusAction(action, taskId) {
+  async function focusAction(action, taskId, minutes) {
     if (focusBusy) return;
     setFocusBusy(true);
     setError('');
     try {
       const path = action === 'start' ? '/focus/start' : '/focus/' + focusId + '/' + action;
-      const result = await api(path, {method: 'POST', body: action === 'start' ? {task_id: taskId} : {}});
+      const result = await api(path, {method: 'POST', body: action === 'start' ? {task_id: taskId, planned_minutes:minutes} : {}});
       acceptFocus(result.session);
       setPage('Focus Studio');
       await refreshTasks();
@@ -398,6 +459,18 @@ function App() {
     }
   }
 
+  function productNavigate(page, target = null) {
+    setPage(page);
+    setProductTarget(target);
+    if (target?.kind === 'task') setTaskFilter('All');
+  }
+  function productAction(action) {
+    if (action === 'Create task') {setQuickTask(true); return;}
+    if (action === 'Add calendar event') {setPage('Calendar'); setCalendarCreate(true); return;}
+    setPage('Projects & Goals');
+    setProductIntent(action === 'Add goal' ? 'goals' : 'projects');
+  }
+
   const completed = tasks.filter(task => task.status === 'completed').length;
   const open = tasks.filter(task => ['pending', 'in_progress', 'partly_done'].includes(task.status)).length;
 
@@ -420,9 +493,13 @@ function App() {
       </nav>
       <div className="sidefoot"><div className="avatar">A</div><div>Personal workspace<small>Local workspace</small></div></div>
     </aside>
+    {paletteOpen && <CommandPalette api={api} userId={userId} pages={navigation.map(([name]) => name)}
+      onClose={() => setPaletteOpen(false)} onNavigate={productNavigate} onAction={productAction}/>}
+    {quickTask && <TaskDialog api={api} onClose={() => setQuickTask(false)} onSaved={refreshTasks}/>}
     <main>
       <header>
         <div className="crumb">Workspace <span>/</span> <b>{page}</b></div>
+        <button className="searchtrigger" onClick={() => setPaletteOpen(true)}><Search size={16}/> Search <kbd>⌘ / Ctrl K</kbd></button>
         <div className="date"><CalendarDays size={16}/>{new Date().toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'})}</div>
       </header>
       <section className="content">
@@ -432,10 +509,19 @@ function App() {
           <button aria-label="Dismiss error" onClick={() => {setError(''); setFailedChat(null);}}>×</button></div>}
         {page === 'Dashboard' ? <Dashboard tasks={tasks} focus={focus} progress={progress}
           loading={loading || progressLoading} error={progressError}
-          onStart={id => focusAction('start', id)} onRetry={() => setProgressRefresh(value => value + 1)} onNavigate={setPage}/> :
-        page === 'Calendar' ? <CalendarPage api={api} userId={userId} tasks={tasks} refreshTasks={refreshTasks}/> :
-        page === 'Habits' ? <HabitsPage api={api} userId={userId}/> :
-        page === 'My Workspace' ? <WorkspacePage api={api} userId={userId}/> :
+          onStart={id => focusAction('start', id)} onRetry={() => setProgressRefresh(value => value + 1)}
+          onNavigate={setPage} onAction={productAction}/> :
+        page === 'Automation Center' ? <AutomationPage api={api} userId={userId}/> :
+        page === 'Reports' ? <ReviewPage api={api} userId={userId}/> :
+        page === 'Routines' ? <RoutinesPage api={api} userId={userId}/> :
+        ['Rescheduler','Notifications'].includes(page) ? <ExecutionPage key={page} page={page}
+          api={api} userId={userId} onNavigate={setPage} refreshTasks={refreshTasks}/> :
+        page === 'Projects & Goals' ? <OrganizationPage key={productIntent || productTarget?.kind || 'default'}
+          api={api} userId={userId} tasks={tasks} intent={productIntent} target={productTarget}/> :
+        page === 'Calendar' ? <CalendarPage api={api} userId={userId} tasks={tasks} refreshTasks={refreshTasks}
+          initialCreate={calendarCreate} target={productTarget} defaultView={settings.calendarView}/> :
+        page === 'Habits' ? <HabitsPage api={api} userId={userId} target={productTarget}/> :
+        page === 'My Workspace' ? <WorkspacePage api={api} userId={userId} target={productTarget}/> :
         page === 'Settings' ? <SettingsPage settings={settings} onSettings={setSettings} onMemory={() => setPage('AI Memory')}/> :
         page === 'Command Center' ? <>
           <div className="eyebrow"><span className="dot"/> YOUR AI WORKSPACE</div>
@@ -525,9 +611,9 @@ function App() {
                 taskFilter === 'All' || (taskFilter === 'Open' && ['pending', 'in_progress', 'partly_done'].includes(task.status)) ||
                 (taskFilter === 'Awaiting' && task.status === 'awaiting_confirmation') ||
                 (taskFilter === 'Completed' && task.status === 'completed')).map(task =>
-                <div className="task" key={task.id}>
+                <div className={'task ' + (productTarget?.kind === 'task' && productTarget.id === task.id ? 'chosen' : '')} key={task.id} id={'task-' + task.id}>
                   <div className="staticon"><ListTodo size={17}/></div>
-                  <div className="grow"><b>{task.title}</b><small>{task.minutes} min · {task.status}</small></div>
+                  <div className="grow"><b>{task.title}</b><small>{task.minutes} min · {task.status}</small><TaskDependencies api={api} userId={userId} task={task} tasks={tasks}/></div>
                   <span className="badge">{task.priority}</span>
                   {task.scheduled_at && <small>Scheduled {new Date(task.scheduled_at).toLocaleString()}</small>}
                   <button className="secondary" disabled={focusBusy || !!focus || !['pending', 'partly_done'].includes(task.status)}
@@ -580,6 +666,12 @@ function App() {
               </div>
             </div>
             </div>
+            <BreakTimer/>
+            <FocusExtras api={api} userId={userId} session={focus?.session} tasks={tasks}
+              onStart={(id, minutes) => focusAction('start', id, minutes)} onCancel={async () => {
+                const current = await api('/focus?user_id=' + encodeURIComponent(userId));
+                acceptFocus(current.session); await refreshTasks();
+              }}/>
           </> : page === 'Insights' ? <>
             <p className="sub">Your task and focus activity from saved workspace data.</p>
             {progressLoading ? <div className="focuscard">Loading progress…</div> :
@@ -663,12 +755,21 @@ function Landing({onNavigate}) {
   </div>;
 }
 
-function Dashboard({tasks, focus, progress, loading, error, onRetry, onNavigate, onStart}) {
+function Dashboard({tasks, focus, progress, loading, error, onRetry, onNavigate, onStart, onAction}) {
+  const [overview, setOverview] = useState(null);
+  const [overviewError, setOverviewError] = useState('');
+  const [overviewRefresh, setOverviewRefresh] = useState(0);
+  const [brief, setBrief] = useState(null);
+  const [briefBusy, setBriefBusy] = useState(false);
+  const [briefError, setBriefError] = useState('');
+  useEffect(() => {
+    let live = true;
+    api('/overview?user_id=' + encodeURIComponent(userId))
+      .then(data => {if (live) {setOverview(data); setOverviewError('');}})
+      .catch(err => {if (live) setOverviewError(err.message);});
+    return () => {live = false;};
+  }, [overviewRefresh, tasks]);
   const next = tasks.find(task => ['pending', 'partly_done'].includes(task.status));
-  const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit'});
-  const dayKey = date => today.formatToParts(date).filter(part => ['year','month','day'].includes(part.type)).map(part => part.value).join('-');
-  const scheduled = tasks.filter(task => task.scheduled_at && dayKey(new Date(task.scheduled_at)) === dayKey(new Date()))
-    .sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at));
   const total = progress ? progress.completed_tasks + progress.open_tasks + progress.awaiting_confirmation_tasks : 0;
   const completion = total ? Math.round(progress.completed_tasks / total * 100) : 0;
   return <>
@@ -680,15 +781,42 @@ function Dashboard({tasks, focus, progress, loading, error, onRetry, onNavigate,
       </div>}
     </div>
     {error && <div className="error" role="alert">Could not load Insights. {error} <button onClick={onRetry}>Retry</button></div>}
+    <div className="quickactions" aria-label="Quick actions">
+      {['Create task','Create project','Add goal','Add calendar event'].map(action =>
+        <button className="secondary" key={action} onClick={() => onAction(action)}><Plus size={15}/>{action}</button>)}
+      <button className="secondary" onClick={() => onNavigate('Command Center')}><Sparkles size={15}/> Open Command Center</button>
+      <button className="secondary" onClick={() => onNavigate('My Tasks')}><Timer size={15}/> Start focus</button>
+    </div>
+    {overviewError ? <div className="error" role="alert">{overviewError}
+      <button onClick={() => setOverviewRefresh(n => n + 1)}>Retry</button></div> : !overview ?
+      <p className="empty">Loading daily briefing…</p> : <section className="dashboardcard briefing">
+        <div className="cardhead"><h2>Daily briefing</h2><span className="badge">{overview.date} · IST</span></div>
+        <p>{overview.completed_today} completed today · {overview.pending} open · {overview.overdue} overdue</p>
+        <p>{overview.habits_checked} of {overview.habit_count} habits checked today · Longest current streak {overview.habit_streak} days</p>
+        <button className="secondary" disabled={briefBusy} onClick={async () => {
+          setBriefBusy(true); setBriefError('');
+          try {setBrief(await api('/overview/briefing', {method:'POST', body:{}}));}
+          catch (err) {setBriefError(err.message);} finally {setBriefBusy(false);}
+        }}>{briefBusy ? 'Preparing briefing…' : 'Generate AI briefing'}</button>
+        {briefError && <p className="error" role="alert">{briefError}</p>}
+        {brief && <div role="status"><p>{brief.summary}</p><p>{brief.next_action}</p></div>}
+        <b>Suggested next action</b>
+        <p>{overview.priorities[0] ? 'Work on ' + overview.priorities[0].title : 'Create a task or ask Command Center for a plan.'}</p>
+        {overview.priorities.map(task => <div className="dashrow" key={task.id}>
+          <span>{task.title}</span><small>{task.priority} · {task.due_date || 'No due date'}</small></div>)}
+        <p className="memoryhint">Goal progress {overview.goals.length ? overview.goals.map(g => g.title + ' ' + g.progress + '%').join(' · ') : 'No goals yet'}</p>
+      </section>}
     <div className="dashboardgrid">
       <div className="dashboardcard dashboardcommand"><div className="staticon"><Sparkles size={19}/></div>
         <h2>AI Command Center</h2><p>Describe your goal and review a plan before saving.</p>
         <button className="secondary" onClick={() => onNavigate('Command Center')}>Open conversation <ArrowRight size={15}/></button>
       </div>
       <div className="dashboardcard"><div className="cardhead"><h2>Today's schedule</h2><span className="badge">IST</span></div>
-        {loading ? <p>Loading…</p> : scheduled.length ? scheduled.map(task => <div className="dashrow" key={task.id}>
-          <span className="schedulemark"/><span className="grow">{task.title}</span><small>{istTime(task.scheduled_at)}</small>
-        </div>) : <p>No tasks scheduled for today.</p>}
+        {!overview ? <p>{overviewError ? 'Schedule unavailable.' : 'Loading schedule…'}</p> :
+          overview.schedule.length ? overview.schedule.map((item, index) => <div className="dashrow" key={index}>
+            <span className="schedulemark"/><span className="grow">{item.title}</span>
+            <small>{istTime(item.at)} · {item.minutes} min {item.priority ? '· ' + item.priority : ''}</small>
+          </div>) : <p>No tasks or events scheduled for today.</p>}
         <button className="textbutton" onClick={() => onNavigate('My Tasks')}>View tasks <ArrowRight size={14}/></button>
       </div>
     </div>

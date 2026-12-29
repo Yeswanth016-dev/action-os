@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {CalendarArt} from './Illustrations.jsx';
 import {ChevronLeft, ChevronRight, Check, Flame, Pencil, Plus, Trash2, ListTodo, X} from 'lucide-react';
 
@@ -42,18 +42,19 @@ function eventOnDay(event, day) {
   return istDay(new Date(event.starts_at)) <= day && istDay(last) >= day;
 }
 
-export function CalendarPage({api, userId, tasks, refreshTasks}) {
+export function CalendarPage({api, userId, tasks, refreshTasks, initialCreate, target, defaultView}) {
   const today = istDay();
-  const [month, setMonth] = useState(() => monthStart(today));
-  const [selected, setSelected] = useState(today);
-  const [view, setView] = useState('Month');
+  const [month, setMonth] = useState(() => monthStart(target?.date || today));
+  const [selected, setSelected] = useState(target?.date || today);
+  const [view, setView] = useState(defaultView || 'Month');
   const [data, setData] = useState({events: [], tasks: []});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
-  const [form, setForm] = useState(null);
+  const [form, setForm] = useState(() => initialCreate ? {kind:"event", title:"", start:"", end:""} : null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [conflict, setConflict] = useState(null);
   const start = addDays(month, -weekday(month));
   const end = addDays(moveMonth(month, 1), (7 - weekday(moveMonth(month, 1))) % 7);
   const days = [];
@@ -70,8 +71,15 @@ export function CalendarPage({api, userId, tasks, refreshTasks}) {
     return () => {live = false;};
   }, [api, userId, start, end, refresh]);
 
+  const openedTarget = useRef(null);
+  useEffect(() => {
+    if (target?.kind !== 'event' || openedTarget.current === target.id) return;
+    const event = data.events.find(item => item.id === target.id);
+    if (event) {openedTarget.current = target.id; setForm({kind:'event', id:event.id, title:event.title,
+      start:istInput(event.starts_at), end:istInput(event.ends_at)});}
+  }, [target, data.events]);
   function changeMonth(offset) {
-    const next = view === 'Month' ? moveMonth(month, offset) : addDays(selected, offset * (view === 'Week' ? 7 : 1));
+    const next = ['Month','Agenda'].includes(view) ? moveMonth(month, offset) : addDays(selected, offset * (view === 'Week' ? 7 : 1));
     setMonth(monthStart(next));
     setSelected(next);
     setForm(null);
@@ -84,13 +92,13 @@ export function CalendarPage({api, userId, tasks, refreshTasks}) {
     if (monthStart(day) !== month) setMonth(monthStart(day));
   }
   function openEvent(event = null) {
-    setError('');
+    setError(''); setConflict(null);
     setDeleting(null);
     setForm({kind:'event', id:event?.id, title:event?.title || '',
       start:event ? istInput(event.starts_at) : '', end:event ? istInput(event.ends_at) : ''});
   }
   function openSchedule() {
-    setError('');
+    setError(''); setConflict(null);
     setDeleting(null);
     setForm({kind:'task', taskId:'', start:''});
   }
@@ -100,10 +108,20 @@ export function CalendarPage({api, userId, tasks, refreshTasks}) {
     setBusy(true);
     setError('');
     try {
+      if (!conflict?.confirmed) {
+        const starts = toUTC(form.start);
+        const ends = form.kind === 'event' ? toUTC(form.end) :
+          new Date(new Date(starts).getTime() + (tasks.find(t => t.id === Number(form.taskId))?.minutes || 0) * 60000).toISOString();
+        const overlaps = await api('/calendar/conflicts', {method:'POST', body:{starts_at:starts, ends_at:ends,
+          event_id:form.kind === 'event' ? form.id || null : null, task_id:form.kind === 'task' ? Number(form.taskId) : null}});
+        if (overlaps.length) {setConflict({items:overlaps}); return;}
+      }
+      setConflict(null);
       if (form.kind === 'event') {
         await api('/calendar/events' + (form.id ? '/' + form.id : ''), {
           method: form.id ? 'PUT' : 'POST',
-          body: {title:form.title, starts_at:toUTC(form.start), ends_at:toUTC(form.end)},
+          body: {title:form.title, starts_at:toUTC(form.start), ends_at:toUTC(form.end),
+            recurrence:form.recurrence || 'none', occurrences:Number(form.occurrences || 1)},
         });
         setSelected(form.start.slice(0, 10));
         setMonth(monthStart(form.start));
@@ -156,23 +174,46 @@ export function CalendarPage({api, userId, tasks, refreshTasks}) {
           </div>
         </div>
         <div className="calendarviews" role="group" aria-label="Calendar view">
-          {['Month','Week','Day'].map(option => <button key={option} aria-pressed={view === option}
+          {['Month','Week','Day','Agenda'].map(option => <button key={option} aria-pressed={view === option}
             className={view === option ? 'active' : ''} onClick={() => {setView(option); setForm(null);}}>{option}</button>)}
         </div>
-        {view !== 'Day' && <div className="calendarweek">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => <span key={d}>{d}</span>)}</div>}
-        <div className={'monthgrid view-' + view.toLowerCase()}>{visibleDays.map(day => {
+        {!['Day','Agenda'].includes(view) && <div className="calendarweek">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => <span key={d}>{d}</span>)}</div>}
+        {view === 'Agenda' ? <div className="agendalist">{loading ? <p>Loading…</p> :
+          !data.events.length && !data.tasks.length ? <p>No items this month.</p> :
+          [...data.events.map(e => ({...e, at:e.starts_at})), ...data.tasks.map(t => ({...t, at:t.scheduled_at}))]
+            .sort((a,b) => a.at.localeCompare(b.at)).map((item,i) => <button className="paletteitem" key={i}
+              onClick={() => {chooseDay(istDay(new Date(item.at))); setView('Day');}}>
+              {displayDay(istDay(new Date(item.at)), {month:'short', day:'numeric'})} · {displayTime(item.at)} · {item.title}
+            </button>)}</div> : <div className={'monthgrid view-' + view.toLowerCase()}>{visibleDays.map(day => {
           const dayTasks = data.tasks.filter(t => istDay(new Date(t.scheduled_at)) === day);
           const dayEvents = data.events.filter(e => eventOnDay(e, day));
           const count = dayTasks.length + dayEvents.length;
           return <button key={day} className={'daycell' + (monthStart(day) !== month ? ' outside' : '') +
             (day === selected ? ' selectedday' : '') + (day === today ? ' todaycell' : '')}
             aria-label={displayDay(day, {weekday:'long', day:'numeric', month:'long', year:'numeric'}) + (count ? ', ' + count + ' items' : '')}
-            aria-pressed={day === selected} onClick={() => chooseDay(day)}>
+            aria-pressed={day === selected} onClick={() => chooseDay(day)}
+            onDragOver={e => e.preventDefault()} onDrop={e => {
+              e.preventDefault();
+              try {
+                const item = JSON.parse(e.dataTransfer.getData('text/plain'));
+                chooseDay(day);
+                if (item.kind === 'event') {
+                  const event = data.events.find(v => v.id === item.id);
+                  if (event) {const start = istInput(event.starts_at), end = istInput(event.ends_at);
+                    const delta = new Date(day + 'T00:00:00Z') - new Date(start.slice(0,10) + 'T00:00:00Z');
+                    const shift = value => new Date(new Date(value + 'Z').getTime() + delta).toISOString().slice(0,16);
+                    setForm({kind:'event', id:event.id, title:event.title, start:shift(start), end:shift(end)});}
+                } else if (item.kind === 'task') {
+                  const task = data.tasks.find(v => v.id === item.id);
+                  if (task) setForm({kind:'task', taskId:String(task.id), start:day + 'T' + istInput(task.scheduled_at).slice(11)});
+                }
+              } catch {}
+            }}>
             <span>{Number(day.slice(-2))}</span>{!loading && count > 0 && <i/>}
             {view === 'Week' && !loading && [...dayEvents, ...dayTasks].slice(0, 2).map((item, index) =>
               <small className="weekitem" key={index}>{item.title}</small>)}
           </button>;
-        })}</div>
+        })}</div>}
       </section>
       <section className="calendarpanel daypanel">
         <div className="eyebrow">DAILY SCHEDULE</div>
@@ -184,7 +225,8 @@ export function CalendarPage({api, userId, tasks, refreshTasks}) {
         {loading ? <p className="focusstate">Loading schedule…</p> : error && !form ? <div className="error" role="alert">{error}
           <button onClick={() => setRefresh(n => n + 1)}>Retry</button></div> :
           !selectedEvents.length && !selectedTasks.length && !form ? <p className="focusstate">Nothing scheduled for this day.</p> : null}
-        {!loading && selectedEvents.map(event => <div className="scheduleitem" key={'event' + event.id}>
+        {!loading && selectedEvents.map(event => <div className="scheduleitem" key={'event' + event.id} draggable onDragStart={e =>
+          e.dataTransfer.setData('text/plain', JSON.stringify({kind:'event', id:event.id}))}>
           <div className="schedulemark"/><div className="grow"><b>{event.title}</b><small>{displayTime(event.starts_at)} – {displayTime(event.ends_at)} · Event</small></div>
           <button className="iconbutton" aria-label={'Edit ' + event.title} onClick={() => openEvent(event)}><Pencil size={14}/></button>
           <button className="iconbutton" aria-label={'Delete ' + event.title} onClick={() => setDeleting(event.id)}><Trash2 size={14}/></button>
@@ -192,7 +234,8 @@ export function CalendarPage({api, userId, tasks, refreshTasks}) {
             <button className="secondary" disabled={busy} onClick={() => removeEvent(event.id)}>Confirm</button>
             <button className="secondary" onClick={() => setDeleting(null)}>Cancel</button></div>}
         </div>)}
-        {!loading && selectedTasks.map(task => <div className="scheduleitem" key={'task' + task.id}>
+        {!loading && selectedTasks.map(task => <div className="scheduleitem" key={'task' + task.id} draggable onDragStart={e =>
+          e.dataTransfer.setData('text/plain', JSON.stringify({kind:'task', id:task.id}))}>
           <div className="staticon"><ListTodo size={15}/></div><div className="grow"><b>{task.title}</b>
             <small>{displayTime(task.scheduled_at)} · {task.minutes} min · Task</small></div>
           <button className="iconbutton" aria-label={'Unschedule ' + task.title} disabled={busy} onClick={() => unschedule(task.id)}><X size={15}/></button>
@@ -208,12 +251,23 @@ export function CalendarPage({api, userId, tasks, refreshTasks}) {
                 <option key={t.id} value={t.id}>{t.title}</option>)}
             </select></label>}
           <label>{form.kind === 'event' ? 'Start (IST)' : 'Scheduled time (IST)'}
-            <input type="datetime-local" required value={form.start} onChange={e => setForm({...form, start:e.target.value})}/></label>
+            <input type="datetime-local" required value={form.start} onChange={e => {setConflict(null); setForm({...form, start:e.target.value});}}/></label>
           {form.kind === 'event' && <label>End (IST)<input type="datetime-local" required value={form.end}
-            onChange={e => setForm({...form, end:e.target.value})}/></label>}
+            onChange={e => {setConflict(null); setForm({...form, end:e.target.value});}}/></label>}
           {form.kind === 'task' && !tasks.some(t => ['pending','partly_done','in_progress'].includes(t.status)) &&
             <p className="focusstate">No open tasks to schedule. Approve a plan in Command Center first.</p>}
+          {form.kind === 'event' && !form.id && <>
+            <label>Repeat<select value={form.recurrence || 'none'} onChange={e => setForm({...form, recurrence:e.target.value})}>
+              <option value="none">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option>
+            </select></label>
+            {form.recurrence && form.recurrence !== 'none' && <label>Occurrences<input type="number" min="1" max="52" required
+              value={form.occurrences || 1} onChange={e => setForm({...form, occurrences:e.target.value})}/></label>}
+          </>}
           {error && <p className="error" role="alert">{error}</p>}
+          {conflict && !conflict.confirmed && <div className="inlineconfirm" role="alert">
+            This overlaps {conflict.items.map(i => i.title).join(', ')}.
+            <button type="button" className="secondary" onClick={() => setConflict({confirmed:true})}>Allow overlap</button>
+            <button type="button" className="secondary" onClick={() => setConflict(null)}>Choose another time</button></div>}
           <div className="calendarcontrols"><button className="primary" disabled={busy || (form.kind === 'task' && !form.taskId)}>Save</button>
             <button type="button" className="secondary" onClick={() => {setForm(null); setError('');}}>Cancel</button></div>
         </form>}
@@ -222,7 +276,7 @@ export function CalendarPage({api, userId, tasks, refreshTasks}) {
   </>;
 }
 
-export function HabitsPage({api, userId}) {
+export function HabitsPage({api, userId, target}) {
   const [habits, setHabits] = useState([]);
   const [today, setToday] = useState(istDay());
   const [loading, setLoading] = useState(true);
@@ -265,6 +319,7 @@ export function HabitsPage({api, userId}) {
     if (await perform('/habits' + (form.id ? '/' + form.id : ''), form.id ? 'PUT' : 'POST', {title:form.title.trim()})) setForm(null);
   }
   const week = Array.from({length:7}, (_, i) => addDays(today, i - 6));
+  const monthDays = Array.from({length:30}, (_, i) => addDays(today, i - 29));
   return <>
     <div className="eyebrow"><span className="dot"/> WORKSPACE</div>
     <div className="moduleheading"><div><h1>Habits</h1><p className="sub">Track daily habits and streaks from your check-ins.</p></div>
@@ -291,15 +346,17 @@ export function HabitsPage({api, userId}) {
         })}</div>
         <div className="habitlist">{habits.map(habit => {
           const count = week.filter(day => habit.checkin_dates.includes(day)).length;
-          return <section className="habitcard" key={habit.id}>
+          return <section className={"habitcard " + (target?.kind === "habit" && target.id === habit.id ? "chosen" : "")} key={habit.id} id={"habit-" + habit.id}>
             <div className="habithead"><div className="staticon"><Flame size={19}/></div>
-              <div className="grow"><h2>{habit.title}</h2><small>{habit.streak} day streak</small></div>
+              <div className="grow"><h2>{habit.title}</h2><small>{habit.streak} day streak · Longest {habit.longest_streak} days · {habit.completion_percent}%</small></div>
               <button className="iconbutton" aria-label={'Edit ' + habit.title} onClick={() => {setForm({id:habit.id, title:habit.title}); setDeleting(null);}}><Pencil size={16}/></button>
               <button className="iconbutton" aria-label={'Delete ' + habit.title} onClick={() => {setDeleting(habit.id); setForm(null);}}><Trash2 size={16}/></button>
             </div>
             <div className="habitmeter"><div><span>Last 7 days</span><b>{count}/7 days</b></div>
               <div className="habittrack"><i style={{width: (count / 7 * 100) + '%'}}/></div>
             </div>
+            <div className="habitheatmap" aria-label="Last 30 days">{monthDays.map(day =>
+              <span key={day} className={habit.checkin_dates.includes(day) ? 'daychecked' : ''} title={day + (habit.checkin_dates.includes(day) ? ' checked' : ' no check-in')}/>)}</div>
             <button className={habit.checked_today ? 'secondary' : 'primary'} disabled={busy}
               onClick={() => perform('/habits/' + habit.id + '/check-in', 'PUT', {checked:!habit.checked_today})}>
               <Check size={16}/> {habit.checked_today ? 'Undo today’s check-in' : 'Check off today'}

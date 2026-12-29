@@ -339,3 +339,86 @@ The progress response includes `week`, seven IST dates ending today. Each
 entry contains `date`, `focus_minutes`, `sessions` and `tasks_created`.
 Focus time is attributed to the session's start date. Task counts refer to
 creation dates, and are not a completion history.
+
+## Workspace extensions
+
+All requests use the same local `user_id`. For writes, include it in the JSON
+body. For reads and deletes, use the `user_id` query parameter. Timestamps
+are UTC. The calendar and reports group days in Asia/Kolkata.
+
+| Method and path | Request fields besides user_id | Response |
+| --- | --- | --- |
+| GET /api/overview | none | Daily counts, schedule, priorities, habits and goals |
+| GET /api/search | query `q` | Matching items with kind, id, title and page |
+| POST /api/tasks | title, minutes, priority, optional due_date | Saved task |
+| GET /api/organize/{kind} | none | Projects or goals with milestones, tasks and progress |
+| POST /api/organize/{kind} | title, description, due_date, priority, status, period | Created collection |
+| PUT /api/organize/{kind}/{id} | same fields | Updated collection |
+| DELETE /api/organize/{kind}/{id} | none | deleted flag |
+| POST /api/organize/{kind}/{id}/milestones | title, due_date, completed | Updated collection |
+| PUT /api/organize/{kind}/{id}/milestones/{mid} | same fields | Updated collection |
+| DELETE /api/organize/{kind}/{id}/milestones/{mid} | none | deleted flag |
+| PUT or DELETE /api/organize/{kind}/{id}/tasks/{task_id} | none | Updated collection or deleted flag |
+| GET, PUT /api/tasks/{id}/dependencies | PUT: depends_on | Prerequisite task list |
+| DELETE /api/tasks/{id}/dependencies/{depends_on} | none | deleted flag |
+| GET, PUT /api/tasks/{id}/category | PUT: category or null | category |
+| GET /api/reschedule | none | Missed tasks and suggested times or blockers |
+| POST /api/reschedule/{id}/accept | scheduled_at | Updated task, or conflict error |
+| GET /api/notifications | none | enabled and notifications |
+| PUT /api/notifications/settings | enabled | enabled |
+| POST /api/notifications/read-all | none | updated flag |
+| POST /api/notifications/{id}/read | none | updated flag |
+| POST /api/notifications/{id}/snooze | until | updated flag |
+| DELETE /api/notifications/{id} | none | deleted flag |
+| POST /api/calendar/conflicts | starts_at, ends_at, optional event_id and task_id | Overlapping item titles |
+| GET, POST /api/routines | POST: title, category, steps, time_of_day, reminder | List or created routine |
+| PUT, DELETE /api/routines/{id} | PUT: same fields | Updated routine or deleted flag |
+| POST /api/routines/suggest | goal | Unsaved routine draft |
+| GET /api/focus/history | none | Sessions with notes and distraction counts |
+| GET, PUT /api/focus/{id}/details | PUT: notes, distractions | Session details |
+| POST /api/focus/{id}/cancel | none | cancelled flag |
+| GET /api/review or /api/review.csv | none | Weekly report JSON or CSV |
+| POST /api/review/summary | none | AI review of recorded metrics |
+| GET, POST /api/automations | POST: title, trigger_type, enabled | Rule list or created rule |
+| PUT, DELETE /api/automations/{id} | PUT: same fields | Updated rule or deleted flag |
+| POST /api/automations/run | none | Number of newly created suggestions |
+| GET /api/automations/history | none | Recorded rule executions |
+| POST /api/workspace/notes/{id}/suggest | none | Unsaved summary and actions |
+| POST /api/workspace/notes/{id}/propose | tasks | Proposed plan ID and tasks |
+| POST /api/organize/goals/{id}/suggest | none | Unsaved milestones, tasks, resources and criteria |
+| POST /api/organize/goals/{id}/apply | reviewed milestones and tasks | Updated goal and saved tasks |
+
+`kind` is `projects` or `goals`. Note writes also accept `archived` and
+`tags`. Event creation accepts `recurrence` (none, daily or weekly) and
+`occurrences` (1–52). Recurring events are stored as individual occurrences.
+
+Example reviewed reschedule request
+
+```json
+{"user_id":"student-1","scheduled_at":"2026-12-30T10:00:00Z"}
+```
+
+The response is the updated task. A conflicting time or unfinished prerequisite
+returns 409. Suggestions never move tasks until accepted.
+
+Example project creation request
+
+```json
+{"user_id":"student-1","title":"Python study","description":"Practice","due_date":null,"priority":"high","status":"active"}
+```
+
+Example response
+
+```json
+{"id":1,"user_id":"student-1","title":"Python study","description":"Practice","due_date":null,"priority":"high","status":"active","created_at":"2026-12-29T10:00:00Z","updated_at":"2026-12-29T10:00:00Z","milestones":[],"tasks":[],"progress":0}
+```
+
+Notification and automation evaluation runs while the app is open with browser
+reminders enabled, when Notifications opens, or when explicitly evaluated.
+There is no background server scheduler. AI note actions use the existing
+plan approval endpoint after the user reviews them.
+
+## POST /api/overview/briefing
+
+Request `{"user_id":"student-1"}`. Generates a read-only AI summary of recorded
+daily activity. Response contains `summary` and `next_action` strings.
