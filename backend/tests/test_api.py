@@ -24,6 +24,14 @@ def test_health(client):
 def test_vercel_accepts_postgres_url_from_marketplace(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("POSTGRES_URL", "postgresql://db.example/actionos")
+    monkeypatch.setenv("VERCEL", "1")
+    assert main.configured_database_url() == "postgresql://db.example/actionos"
+
+
+def test_vercel_prefers_postgres_url_over_local_sqlite_setting(monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///./action_os.db")
+    monkeypatch.setenv("POSTGRES_URL", "postgresql://db.example/actionos")
     assert main.configured_database_url() == "postgresql://db.example/actionos"
 
 

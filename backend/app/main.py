@@ -231,7 +231,13 @@ def database():
 
 
 def configured_database_url() -> str:
-    return os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "sqlite:///./action_os.db"
+    database_url = os.getenv("DATABASE_URL")
+    postgres_url = os.getenv("POSTGRES_URL")
+    if os.getenv("VERCEL"):
+        for candidate in (postgres_url, database_url):
+            if candidate and candidate.startswith(("postgres://", "postgresql://")):
+                return candidate
+    return database_url or postgres_url or "sqlite:///./action_os.db"
 
 
 class UserRequest(BaseModel):
