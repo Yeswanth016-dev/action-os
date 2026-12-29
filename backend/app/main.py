@@ -244,11 +244,11 @@ def configured_database_url() -> str:
 def psycopg_compatible_url(url: str) -> str:
     """Remove Supabase Marketplace metadata psycopg does not recognize."""
     parts = urlsplit(url)
-    query = urlencode(
+    query = urlencode([
         (key, value)
         for key, value in parse_qsl(parts.query, keep_blank_values=True)
         if key != "supa"
-    )
+    ])
     return urlunsplit(parts._replace(query=query))
 
 
