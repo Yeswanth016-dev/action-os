@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
@@ -236,8 +237,19 @@ def configured_database_url() -> str:
     if os.getenv("VERCEL"):
         for candidate in (postgres_url, database_url):
             if candidate and candidate.startswith(("postgres://", "postgresql://")):
-                return candidate
+                return psycopg_compatible_url(candidate)
     return database_url or postgres_url or "sqlite:///./action_os.db"
+
+
+def psycopg_compatible_url(url: str) -> str:
+    """Remove Supabase Marketplace metadata psycopg does not recognize."""
+    parts = urlsplit(url)
+    query = urlencode(
+        (key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if key != "supa"
+    )
+    return urlunsplit(parts._replace(query=query))
 
 
 class UserRequest(BaseModel):
