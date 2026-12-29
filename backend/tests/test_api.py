@@ -208,4 +208,4 @@ def test_time_limit_retry(monkeypatch, tmp_path, corrected):
             "available_minutes": 180,
         }
         with main.database() as connection:
-            assert connection.execute("SELECT COUNT(*) FROM os_plans").fetchone()[0] == 0
+            assert connection.execute("SELECT COUNT(*) AS count FROM os_plans").fetchone()["count"] == 0

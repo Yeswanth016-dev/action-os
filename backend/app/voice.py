@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
 Language = Literal["en-IN", "te-IN"]
-MAX_AUDIO_BYTES = 8 * 1024 * 1024
+MAX_AUDIO_BYTES = 4_000_000
+MAX_SPEECH_RESPONSE_BYTES = 3_800_000
 MIME_BY_EXTENSION = {
     ".wav": "audio/wav", ".mp3": "audio/mpeg", ".aac": "audio/aac",
     ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".aiff": "audio/aiff",
@@ -74,7 +75,7 @@ def transcribe(
                 safe_log(file.content_type), file.size if file.size is not None else len(audio),
                 safe_log(recorded_seconds))
     if not audio or len(audio) > MAX_AUDIO_BYTES:
-        raise HTTPException(422, "Audio must be nonempty and at most 8 MB")
+        raise HTTPException(422, "Audio must be nonempty and at most 4 MB")
     duration = audio_duration(audio, extension)
     logger.info("Voice decoded duration_seconds=%.3f", duration)
     if duration < 0.2:
@@ -138,11 +139,15 @@ def synthesize(request: SpeechRequest):
                 language_code=request.language_code,
                 model="bulbul:v4-flash",
                 speaker=PERSONAS[request.language_code],
-                output_audio_codec="wav",
+                output_audio_codec="mp3",
             )
             if not result.audios:
                 raise ValueError("No audio returned")
             audios.extend(result.audios)
+            if sum(len(audio) for audio in audios) + 1024 > MAX_SPEECH_RESPONSE_BYTES:
+                raise HTTPException(413, "Speech reply is too long. Please play a shorter reply.")
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(503, "Speech playback unavailable. You can still read the reply.") from None
-    return {"audios": audios, "format": "wav"}
+    return {"audios": audios, "format": "mp3"}

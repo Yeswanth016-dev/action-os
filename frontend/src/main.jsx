@@ -257,7 +257,7 @@ function App() {
       }});
       for (const encoded of result.audios) {
         if (generation !== playbackId.current) return;
-        const audio = new Audio('data:audio/wav;base64,' + encoded);
+        const audio = new Audio('data:audio/' + (result.format === 'mp3' ? 'mpeg' : 'wav') + ';base64,' + encoded);
         audioRef.current = audio;
         await new Promise((resolve, reject) => {
           audio.onended = resolve;

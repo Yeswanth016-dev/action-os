@@ -59,8 +59,9 @@ def test_speech_uses_v4_personas_and_chunks(monkeypatch):
         response = client.post("/api/voice/synthesize", json={
             "user_id": "student", "language_code": language, "text": text,
         })
-        assert response.json() == {"audios": ["YXVkaW8="], "format": "wav"}
+        assert response.json() == {"audios": ["YXVkaW8="], "format": "mp3"}
         args = sdk.text_to_speech.convert.call_args.kwargs
+        assert args["output_audio_codec"] == "mp3"
         assert args["model"] == "bulbul:v4-flash"
         assert args["speaker"] == persona
         assert args["language_code"] == language
@@ -163,3 +164,13 @@ def test_rejects_invalid_duration_before_provider(monkeypatch, seconds, expected
     assert response.status_code == 422
     assert expected in response.json()["detail"]
     sdk.speech_to_text.transcribe.assert_not_called()
+
+
+def test_speech_response_stays_below_function_limit(monkeypatch):
+    sdk = Mock()
+    sdk.text_to_speech.convert.return_value = SimpleNamespace(audios=["A" * 3_800_000])
+    monkeypatch.setattr(voice, "sarvam_client", lambda: sdk)
+    response = TestClient(main.app).post("/api/voice/synthesize", json={
+        "user_id": "student", "language_code": "en-IN", "text": "Hello",
+    })
+    assert response.status_code == 413

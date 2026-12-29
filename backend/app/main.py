@@ -43,9 +43,16 @@ def database_path() -> Path:
 
 @contextmanager
 def database():
-    connection = sqlite3.connect(database_path(), timeout=10)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
+    url = os.getenv("DATABASE_URL", "sqlite:///./action_os.db")
+    if os.getenv("VERCEL") and not url.startswith(("postgres://", "postgresql://")):
+        raise RuntimeError("Set DATABASE_URL to a PostgreSQL URL on Vercel")
+    if url.startswith(("postgres://", "postgresql://")):
+        from .postgres import PostgresConnection
+        connection = PostgresConnection(url)
+    else:
+        connection = sqlite3.connect(database_path(), timeout=10)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
     try:
         connection.executescript("""
             CREATE TABLE IF NOT EXISTS os_plans (
