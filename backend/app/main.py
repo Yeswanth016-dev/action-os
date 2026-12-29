@@ -43,9 +43,9 @@ def database_path() -> Path:
 
 @contextmanager
 def database():
-    url = os.getenv("DATABASE_URL", "sqlite:///./action_os.db")
+    url = configured_database_url()
     if os.getenv("VERCEL") and not url.startswith(("postgres://", "postgresql://")):
-        raise RuntimeError("Set DATABASE_URL to a PostgreSQL URL on Vercel")
+        raise RuntimeError("Set DATABASE_URL or POSTGRES_URL to a PostgreSQL URL on Vercel")
     if url.startswith(("postgres://", "postgresql://")):
         from .postgres import PostgresConnection
         connection = PostgresConnection(url)
@@ -228,6 +228,10 @@ def database():
             yield connection
     finally:
         connection.close()
+
+
+def configured_database_url() -> str:
+    return os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "sqlite:///./action_os.db"
 
 
 class UserRequest(BaseModel):

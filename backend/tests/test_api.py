@@ -21,6 +21,12 @@ def test_health(client):
     assert response.json() == {"status": "ok"}
 
 
+def test_vercel_accepts_postgres_url_from_marketplace(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("POSTGRES_URL", "postgresql://db.example/actionos")
+    assert main.configured_database_url() == "postgresql://db.example/actionos"
+
+
 def test_plan_approval(client):
     response = client.post("/api/chat", json={"user_id": "student-1", "message": "Study"})
     assert response.status_code == 200

@@ -8,7 +8,7 @@ Create a Vercel project for this repository and set **Root Directory** to `backe
 
 Add these backend environment variables for Production, Preview, and Development as appropriate:
 
-- `DATABASE_URL` must be a PostgreSQL connection URL in hosted deployments. The backend rejects SQLite on Vercel because function filesystems are temporary. For local runs the default remains `sqlite:///./action_os.db`.
+- `DATABASE_URL` or `POSTGRES_URL` must be a PostgreSQL connection URL in hosted deployments. Supabase's Vercel integration supplies `POSTGRES_URL`, which the backend accepts. The backend rejects SQLite on Vercel because function filesystems are temporary. For local runs the default remains `sqlite:///./action_os.db`.
 - `SARVAM_API_KEY` is the Sarvam subscription key. It is read by the backend only.
 
 Deploy the backend and copy its public project URL.
